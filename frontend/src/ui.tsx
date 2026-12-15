@@ -1,0 +1,107 @@
+import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
+import { Check, CircleAlert, CircleDashed, Search, Trash2, X } from "lucide-react";
+import type { Item, Job, Library, Presence, Version } from "../bindings/hfsync/models";
+
+export type Side = "local" | "backup";
+export const placeName: Record<Side, string> = { local: "Local Cache", backup: "Backup" };
+
+export interface Ctx {
+  lib: Library | null;
+  jobs: Job[];
+  run: (p: Promise<unknown>) => Promise<boolean>; // reports errors, returns success
+  copy: (items: Item[], toBackup: boolean) => void;
+  askDelete: (items: Item[], side: Side, onlyCopy: string[], size: number) => void;
+  goFind: (id: string) => void;
+}
+export const AppCtx = createContext<Ctx>(null!);
+export const useApp = () => useContext(AppCtx);
+
+export function size(n: number): string {
+  if (n < 1000) return `${n} B`;
+  let i = -1;
+  do { n /= 1000; i++; } while (n >= 999.5 && i < 3);
+  return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${["KB", "MB", "GB", "TB"][i]}`;
+}
+
+export function count(n: number): string {
+  return Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+}
+
+export function errorText(e: unknown): string {
+  let m = e instanceof Error ? e.message : String(e);
+  try { m = JSON.parse(m).message ?? m; } catch { /* plain text */ }
+  return m ? m[0].toUpperCase() + m.slice(1) : "Something went wrong.";
+}
+
+export const destination = (j: Job): Side => (j.backup ? "backup" : "local");
+export const jobFor = (jobs: Job[], model: string, label: string, to: Side) =>
+  jobs.find((j) => j.model === model && (j.label === label || j.label === "") && destination(j) === to &&
+    (j.state === "running" || j.state === "queued"));
+
+export const percent = (j: Job) => (j.total > 0 ? Math.min(100, Math.max(0, (j.done / j.total) * 100)) : 0);
+
+export function Bar({ value, side, label }: { value: number; side: Side; label: string }) {
+  return (
+    <div className={`bar ${side}`} role="progressbar" aria-label={label} aria-valuenow={Math.round(value)} aria-valuemin={0} aria-valuemax={100}>
+      <i style={{ width: `${value}%` }} />
+    </div>
+  );
+}
+
+/** A size and a bar for it; share is its part of the largest one shown. */
+export function Mass({ bytes, share }: { bytes: number; share: number }) {
+  return <span className="mass num">{size(bytes)}<i style={{ width: `${Math.min(100, share * 100)}%` }} /></span>;
+}
+
+/** Lights up a model's blocks in the sidebar's disk maps. Done on the elements
+ *  directly, as rendering the whole app for every pointer move is wasteful. */
+export function point(id: string | null) {
+  document.querySelectorAll(".map").forEach((m) => m.classList.toggle("pointing", id !== null));
+  document.querySelectorAll<HTMLElement>(".map i").forEach((b) => b.classList.toggle("lit", b.dataset.model === id));
+}
+
+export function Mark({ p, side }: { p: Presence; side: Side }) {
+  if (p.state === "full") return <Check className={`mark ${side}`} size={15} strokeWidth={2.5} aria-label="Complete" />;
+  if (p.state === "partial" || p.state === "unfinished") return <CircleDashed className={`mark ${side}`} size={14} aria-label="Incomplete" />;
+  if (p.state === "differs") return <CircleAlert className="mark warn" size={14} aria-label="Different version" />;
+  return null;
+}
+
+/** The mark of a stored model, which turns into a delete button on hover. */
+export function DeletableMark({ p, side, other, item, bytes }: { p: Presence; side: Side; other: Presence; item: Item; bytes: number }) {
+  const { askDelete } = useApp();
+  const safe = other.state === "full" || other.state === "differs"; // a usable copy remains
+  return (
+    <span className="slot">
+      <Mark p={p} side={side} />
+      <button className="icon" title={`Delete from ${placeName[side]}`} aria-label={`Delete ${item.id} ${item.label} from ${placeName[side]}`}
+        onClick={() => askDelete([item], side, safe ? [] : [item.id], bytes)}>
+        <Trash2 size={15} />
+      </button>
+    </span>
+  );
+}
+
+export const versionItem = (id: string, v: Version): Item => ({ id, label: v.label, paths: v.files.map((f) => f.path) });
+
+export function SearchField({ value, set, placeholder }: { value: string; set: (v: string) => void; placeholder: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <label className="search wide">
+      <Search size={14} />
+      <input ref={input} autoFocus placeholder={placeholder} value={value} onChange={(e) => set(e.target.value)} />
+      {value && <button type="button" className="icon" aria-label="Clear search" title="Clear" onClick={() => { set(""); input.current?.focus(); }}><X size={14} /></button>}
+    </label>
+  );
+}
+
+export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return (
+    <dialog ref={ref} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onMouseDown={(e) => { if (e.target === ref.current) onClose(); }}>
+      <div className="dialog-body"><h2>{title}</h2>{children}</div>
+    </dialog>
+  );
+}

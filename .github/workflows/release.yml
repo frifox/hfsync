@@ -1,0 +1,131 @@
+# Builds HFSync.app, signs it with the Developer ID certificate, notarizes and
+# staples it, and publishes it as a GitHub release: HFSync-arm64.zip, with
+# HFSync.app inside: the same name in every release, so
+# releases/latest/download/HFSync-arm64.zip is always the newest; and
+# checksums.txt, its SHA-256.
+#
+# Release with a tag named after the day (YYYY-MM-DD, or YYYY-MM-DD.2 for a
+# second one that day):
+#   git tag 2026-12-15 && git push origin 2026-12-15
+# or run it from the Actions tab (Run workflow): it tags the commit with the
+# date given, or today's (UTC). With "Publish" unticked it does everything but
+# publish, and keeps the zip with the run for a few days.
+#
+# Repository secrets (the same as frifox/live-translate):
+# MACOS_CERT_P12_BASE64, MACOS_CERT_PASSWORD (the Developer ID Application
+# certificate with its key, exported as .p12, base64), and NOTARY_KEY_P8_BASE64,
+# NOTARY_KEY_ID, NOTARY_ISSUER_ID (an App Store Connect API key for notarytool).
+name: Release
+
+on:
+  push:
+    tags: ["[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, YYYY-MM-DD (empty: today, UTC)"
+        required: false
+      publish:
+        description: "Publish (untick to only test the build and signing)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-26 # Apple silicon
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Release tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then tag="$GITHUB_REF_NAME"; else tag="${INPUT_TAG:-$(date -u +%F)}"; fi
+          if [[ ! "$tag" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})(\.[0-9]+)?$ ]] || ! date -j -f %F "${BASH_REMATCH[1]}" >/dev/null 2>&1; then
+            echo "::error::release tag must be a date, YYYY-MM-DD or YYYY-MM-DD.N (got '$tag')"; exit 1
+          fi
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "VERSION=${tag//-/.}" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Test
+        run: |
+          mkdir -p frontend/dist && touch frontend/dist/index.html # embedded in the app
+          go test ./...
+
+      - name: Import the signing certificate
+        env:
+          CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [[ -z "$CERT_P12_BASE64" ]]; then echo "::error::the MACOS_CERT_P12_BASE64 secret is not set"; exit 1; fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(uuidgen)"
+          echo "$CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          identity="$(security find-identity -v -p codesigning "$keychain" | grep -m1 'Developer ID Application' | sed -E 's/.*"(.*)"/\1/')"
+          if [[ -z "$identity" ]]; then echo "::error::no Developer ID Application identity in MACOS_CERT_P12_BASE64"; exit 1; fi
+          echo "Signing as: $identity"
+          echo "IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - name: Build, sign and notarize
+        env:
+          NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          export NOTARY_KEY="$RUNNER_TEMP/notary.p8"
+          echo "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$NOTARY_KEY"
+          ./build.sh release "$RUNNER_TEMP/release"
+          rm "$NOTARY_KEY"
+          cd "$RUNNER_TEMP/release"
+          shasum -a 256 HFSync-arm64.zip > checksums.txt
+          ls -la; cat checksums.txt
+
+      - name: Keep the test build
+        if: github.event_name == 'workflow_dispatch' && !inputs.publish
+        uses: actions/upload-artifact@v7
+        with:
+          name: HFSync-test
+          path: |
+            ${{ runner.temp }}/release/HFSync-arm64.zip
+            ${{ runner.temp }}/release/checksums.txt
+          retention-days: 3
+
+      - name: Publish the release
+        if: github.event_name == 'push' || inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=("$RUNNER_TEMP/release/HFSync-arm64.zip" "$RUNNER_TEMP/release/checksums.txt")
+          min_macos="$(plutil -extract LSMinimumSystemVersion raw "$RUNNER_TEMP/release/HFSync.app/Contents/Info.plist")"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --title "HFSync $TAG" \
+              --notes "HFSync for Apple silicon Macs (macOS $min_macos or later), signed and notarized. Unzip and move **HFSync.app** to Applications."
+          fi
+
+      - name: Remove the signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
