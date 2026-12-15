@@ -210,13 +210,11 @@ function SettingsDialog({ lib, reload, close }: { lib: Library; reload: () => vo
       {problem && <p className="error" role="alert">{problem}</p>}
       <section className="card">
         <h3>Local Cache</h3>
-        <p className="dim">{state.localAuto ? "Where downloaded models are kept. Other Hugging Face apps use this folder too." : "Where downloaded models are kept. Other apps need HF_HOME set to find them here."}</p>
         <FolderField backup={false} path={state.local.path} auto={state.localAuto} reset="Use the standard folder" act={act} />
       </section>
 
       <section className="card">
         <h3>Backup</h3>
-        <p className="dim">{!state.backupAuto ? "The folder you chose." : state.backup.path ? "The disk HFSync runs from." : "HFSync isn't running from an external disk, so choose a folder."}</p>
         <FolderField backup path={state.backup.path} auto={state.backupAuto} reset="Use the disk HFSync runs from" act={act} />
         {state.backup.path && (
           <div className="strip">
@@ -228,7 +226,6 @@ function SettingsDialog({ lib, reload, close }: { lib: Library; reload: () => vo
 
       <section className="card">
         <h3>Hugging Face token</h3>
-        <p className="dim">{state.token === "app" ? "A token is saved in HFSync." : state.token === "system" ? "Using the token from your Hugging Face setup on this Mac." : "Only needed for private or gated models."}</p>
         <form className="buttons left" onSubmit={(e) => { e.preventDefault(); act(Service.SetToken(token)).then(() => setToken("")); }}>
           <input type="password" autoComplete="off" placeholder="hf_…" aria-label="Access token" value={token} onChange={(e) => setToken(e.target.value)} />
           <button disabled={!token.trim()}>Save</button>

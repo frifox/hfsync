@@ -19,7 +19,8 @@ the build and signing.
 
 ## Build
 
-    ./build.sh                  # signed ../HFSync.app
+    ./build.sh                  # signed dist/HFSync.app
+    ./build.sh app <folder>     # the same, in that folder
     ./build.sh release <folder> # notarized app and zip; build.sh says what it needs
     ./build.sh server <folder>  # browser version for testing; run it with WAILS_SERVER_PORT=8090
     go test ./...
@@ -55,3 +56,8 @@ Both are ordinary Hugging Face caches, so `HF_HOME=/Volumes/Models` works for an
 - Every downloaded or copied file is checked against its hash before it appears in the cache.
   Copies are read back from the disk for this.
 - Files another program is downloading are not deleted.
+
+## License
+
+Copyright © 2026 Denis G. HFSync is free and open source under the
+[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only), without any warranty.

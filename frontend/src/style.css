@@ -244,7 +244,7 @@ dialog::backdrop { background: light-dark(#14191c4d, #0c0f1199); }
 .list { padding: 8px 0 0; max-height: 140px; }
 .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; } .buttons.left { justify-content: flex-start; margin-top: 9px; } .buttons input { flex: 1; }
 .card { border-radius: 10px; background: var(--fill); padding: 13px 15px 15px; margin-top: 12px; }
-.card h3 + p { margin-top: 1px; font-size: 12.5px; }
+.card h3 + form { margin-top: 8px; }
 .card form + :is(p, .link) { margin-top: 8px; font-size: 12.5px; }
 .card .strip { border-top: 1px solid var(--line); margin: 14px -15px -15px; padding: 10px 15px 9px; font-size: 12.5px; }
 .snippet { display: flex; align-items: center; gap: 6px; min-height: 26px; } .snippet code { flex: 1; }

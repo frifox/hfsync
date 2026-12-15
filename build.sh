@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds and signs HFSync.app next to this folder.
-#   ./build.sh              signed app, for this Mac
+# Builds and signs HFSync.app.
+#   ./build.sh [app DIR]    signed app, for this Mac, in DIR (dist if not given)
 #   ./build.sh release DIR  signed and notarized app, and HFSync-arm64.zip with it, in DIR
 #   ./build.sh server DIR   browser-testable build (Wails server mode) in DIR
 # A release needs NOTARY_PROFILE (a notarytool keychain profile), or an App Store
@@ -17,10 +17,12 @@ IDENTITY=${IDENTITY:-"Developer ID Application"}
 
 MODE=${1:-app}
 case "$MODE" in
-  app) DIR=$(dirname "$SRC") ;;
-  release|server) mkdir -p "${2:?target folder}"; DIR=$(cd "$2" && pwd) ;;
-  *) echo "usage: $0 [release DIR | server DIR]" >&2; exit 2 ;;
+  app) DIR=${2:-"$SRC/dist"} ;;
+  release|server) DIR=${2:?target folder} ;;
+  *) echo "usage: $0 [app DIR | release DIR | server DIR]" >&2; exit 2 ;;
 esac
+mkdir -p "$DIR"
+DIR=$(cd "$DIR" && pwd)
 if [ "$MODE" = release ]; then
   if [ -n "${NOTARY_KEY:-}" ]; then
     NOTARY=(--key "$NOTARY_KEY" --key-id "${NOTARY_KEY_ID:?}" --issuer "${NOTARY_ISSUER_ID:?}")
@@ -30,7 +32,7 @@ if [ "$MODE" = release ]; then
 fi
 
 mkdir -p "$WORK/src"
-rsync -a --delete --exclude .git --exclude node_modules --exclude 'frontend/dist' --exclude 'frontend/bindings' --exclude '._*' --exclude .DS_Store "$SRC/" "$WORK/src/"
+rsync -a --delete --exclude .git --exclude /dist --exclude node_modules --exclude 'frontend/dist' --exclude 'frontend/bindings' --exclude '._*' --exclude .DS_Store "$SRC/" "$WORK/src/"
 cd "$WORK/src"
 mkdir -p frontend/dist && touch frontend/dist/index.html
 (cd /tmp && GOBIN="$WORK/bin" go install "${WAILS%@*}/cmd/wails3@${WAILS#*@}")
@@ -52,7 +54,7 @@ if [ -n "${VERSION:-}" ]; then
   plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
   plutil -replace CFBundleVersion -string "$VERSION" "$APP/Contents/Info.plist"
 fi
-cp build/darwin/icon.icns "$APP/Contents/Resources/"
+cp LICENSE build/darwin/icon.icns "$APP/Contents/Resources/"
 xattr -cr "$APP"
 codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
 codesign --verify --strict "$APP"
