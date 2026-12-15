@@ -3,7 +3,7 @@ import { ArrowDownToLine, ArrowLeft, Check, ChevronDown, ChevronRight, ChevronUp
 import { abilities, Capabilities, choices, stripWidth, tasksFor } from "./Capabilities";
 import { Service } from "../bindings/hfsync";
 import type { Detail, Format, Result, Version } from "../bindings/hfsync/models";
-import { Bar, count, DeletableMark, destination, errorText, jobFor, percent, placeName, SearchField, size, useApp, versionItem, type Side } from "./ui";
+import { count, DeletableMark, destination, errorText, jobFor, placeName, SearchField, size, Transfer, useApp, versionItem, type Side } from "./ui";
 
 const sorts = [["trendingScore", "Trending"], ["downloads", "Most downloaded"], ["likes", "Most liked"], ["lastModified", "Recently updated"]];
 
@@ -414,7 +414,7 @@ function Slot({ d, wanted, side }: { d: Detail; wanted: Version[]; side: Side })
   const other: Side = side === "local" ? "backup" : "local";
   const job = jobFor(jobs, d.id, v.label, side);
   if (job) {
-    return <span className="slot-cell"><Bar value={percent(job)} side={side} label={`Getting ${v.label} for ${placeName[side]}`} /><small className="num">{job.state === "queued" ? "Waiting" : `${Math.floor(percent(job))}%`}</small></span>;
+    return <span className="slot-cell"><Transfer key={job.id} job={job} what={`Getting ${v.label} for ${placeName[side]}`} /></span>;
   }
   if (v[side].state === "full") return <span className="slot-cell has"><DeletableMark p={v[side]} side={side} other={v[other]} item={versionItem(d.id, v)} bytes={v.size} />{name}</span>;
 

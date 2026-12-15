@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, ChevronUp, FolderOpen, Search } from "lucide
 import { Service } from "../bindings/hfsync";
 import { DetailPanel } from "./FindPage";
 import type { Cached, Item, Presence } from "../bindings/hfsync/models";
-import { Bar, DeletableMark, jobFor, percent, placeName, point, SearchField, size, useApp, versionItem, type Side } from "./ui";
+import { DeletableMark, jobFor, placeName, point, SearchField, size, Transfer, useApp, versionItem, type Side } from "./ui";
 
 const has = (p: Presence) => p.state !== "none";
 const usable = (p: Presence) => has(p) && p.state !== "unfinished";
@@ -19,8 +19,7 @@ function Cell({ model, item, side, here, there, total }: {
   if (job) {
     return (
       <div className="cell">
-        <Bar value={percent(job)} side={side} label={`Copying ${model}`} />
-        <span className="dim num">{job.state === "queued" ? "Waiting" : `${Math.floor(percent(job))}%`}</span>
+        <Transfer key={job.id} job={job} what={`Getting ${model} for ${placeName[side]}`} />
       </div>
     );
   }

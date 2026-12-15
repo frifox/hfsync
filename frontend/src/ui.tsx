@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, CircleAlert, CircleDashed, Search, Trash2, X } from "lucide-react";
+import { Service } from "../bindings/hfsync";
 import type { Item, Job, Library, Presence, Version } from "../bindings/hfsync/models";
 
 export type Side = "local" | "backup";
@@ -34,9 +35,12 @@ export function errorText(e: unknown): string {
 }
 
 export const destination = (j: Job): Side => (j.backup ? "backup" : "local");
-export const jobFor = (jobs: Job[], model: string, label: string, to: Side) =>
-  jobs.find((j) => j.model === model && (j.label === label || j.label === "") && destination(j) === to &&
-    (j.state === "running" || j.state === "queued"));
+/** The active transfer of a version, or of anything in the model without a label. */
+export const jobFor = (jobs: Job[], model: string, label: string, to: Side) => {
+  const found = jobs.filter((j) => j.model === model && (label === "" || j.label === label || j.label === "") &&
+    destination(j) === to && (j.state === "running" || j.state === "queued"));
+  return found.find((j) => j.state === "running") ?? found[0];
+};
 
 export const percent = (j: Job) => (j.total > 0 ? Math.min(100, Math.max(0, (j.done / j.total) * 100)) : 0);
 
@@ -45,6 +49,21 @@ export function Bar({ value, side, label }: { value: number; side: Side; label: 
     <div className={`bar ${side}`} role="progressbar" aria-label={label} aria-valuenow={Math.round(value)} aria-valuemin={0} aria-valuemax={100}>
       <i style={{ width: `${value}%` }} />
     </div>
+  );
+}
+
+/** Progress of a transfer, which turns into a Cancel button on hover. */
+export function Transfer({ job, what }: { job: Job; what: string }) {
+  const { run } = useApp();
+  const [stopping, setStopping] = useState(false);
+  const title = `Cancel the ${job.kind === "download" ? "download" : "copy"} of ${job.label || "the whole model"} and discard what's unfinished`;
+  return (
+    <span className="transfer">
+      <Bar value={percent(job)} side={destination(job)} label={what} />
+      <small className="num">{job.state === "queued" ? "Waiting" : `${Math.floor(percent(job))}%`}</small>
+      <button className="small danger" disabled={stopping} title={title} aria-label={`Cancel: ${what}`}
+        onClick={async () => { setStopping(true); if (!await run(Service.CancelJob(job.id))) setStopping(false); }}>Cancel</button>
+    </span>
   );
 }
 
