@@ -203,6 +203,21 @@ function SettingsDialog({ lib, reload, close }: { lib: Library; reload: () => vo
   const [token, setToken] = useState("");
   const [problem, setProblem] = useState("");
   const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [added, setAdded] = useState("");
+  useEffect(() => {
+    if (!added) return;
+    const t = setTimeout(() => setAdded(""), 5000);
+    return () => clearTimeout(t);
+  }, [added]);
+  const saveToken = async () => {
+    setSaving(true); setAdded("");
+    await act(Service.SetToken(token).then((user) => {
+      setToken("");
+      setAdded(user ? `Added token for ${user}` : "Token saved, but it couldn't be checked with Hugging Face");
+    }));
+    setSaving(false);
+  };
   const act = (p: Promise<unknown>) => p.then(() => { setProblem(""); reload(); }, (e) => setProblem(errorText(e)));
   const line = `export HF_HOME=${/[^\w/.-]/.test(state.backup.path) ? `"${state.backup.path}"` : state.backup.path}`;
   return (
@@ -226,10 +241,10 @@ function SettingsDialog({ lib, reload, close }: { lib: Library; reload: () => vo
 
       <section className="card">
         <h3>Hugging Face token</h3>
-        <form className="buttons left" onSubmit={(e) => { e.preventDefault(); act(Service.SetToken(token)).then(() => setToken("")); }}>
+        <form className="buttons left" onSubmit={(e) => { e.preventDefault(); if (!saving) saveToken(); }}>
           <input type="password" autoComplete="off" placeholder="hf_…" aria-label="Access token" value={token} onChange={(e) => setToken(e.target.value)} />
-          <button disabled={!token.trim()}>Save</button>
-          {state.token === "app" && <button type="button" onClick={() => act(Service.SetToken(""))}>Remove</button>}
+          <span className="tipped" role="status"><button disabled={!token.trim() || saving}>{saving ? "Checking…" : "Save"}</button>{added && <span className="tip">{added}</span>}</span>
+          {state.token === "app" && <button type="button" onClick={() => { setAdded(""); act(Service.SetToken("")); }}>Remove</button>}
         </form>
       </section>
       <div className="buttons"><button autoFocus onClick={close}>Done</button></div>

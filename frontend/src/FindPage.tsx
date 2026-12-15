@@ -3,7 +3,7 @@ import { ArrowDownToLine, ArrowLeft, Check, ChevronDown, ChevronRight, ChevronUp
 import { abilities, Capabilities, choices, stripWidth, tasksFor } from "./Capabilities";
 import { Service } from "../bindings/hfsync";
 import type { Detail, Format, Result, Version } from "../bindings/hfsync/models";
-import { Bar, count, DeletableMark, destination, errorText, jobFor, Mass, percent, placeName, SearchField, size, useApp, versionItem, type Side } from "./ui";
+import { Bar, count, DeletableMark, destination, errorText, jobFor, percent, placeName, SearchField, size, useApp, versionItem, type Side } from "./ui";
 
 const sorts = [["trendingScore", "Trending"], ["downloads", "Most downloaded"], ["likes", "Most liked"], ["lastModified", "Recently updated"]];
 
@@ -344,7 +344,6 @@ function ModelDetail({ id, back, open, close }: { id: string; back?: () => void;
   const main = d?.versions.filter((v) => v.kind === "model") ?? [];
   const extra = d?.versions.filter((v) => v.kind === "extra") ?? [];
   const addon = addons.find((v) => v.key === vision);
-  const largest = Math.max(1, ...main.map((v) => v.size));
   return (
     <div className="detail">
       <div className="detail-head">
@@ -376,8 +375,8 @@ function ModelDetail({ id, back, open, close }: { id: string; back?: () => void;
           <small>Lets GGUF versions read images. Downloaded along with them.</small>
         </label>
       )}
-      {d && main.map((v) => <VersionRow key={v.key} d={d} v={v} largest={largest} addon={v.format === "GGUF" ? addon : undefined} />)}
-      {d && extra.length > 0 && <details><summary>Other files in this repo</summary>{extra.map((v) => <VersionRow key={v.key} d={d} v={v} largest={largest} />)}</details>}
+      {d && main.map((v) => <VersionRow key={v.key} d={d} v={v} addon={v.format === "GGUF" ? addon : undefined} />)}
+      {d && extra.length > 0 && <details><summary>Other files in this repo</summary>{extra.map((v) => <VersionRow key={v.key} d={d} v={v} />)}</details>}
       {related.length > 0 && (
         <details>
           <summary>Quantized versions by others ({related.length})</summary>
@@ -388,7 +387,7 @@ function ModelDetail({ id, back, open, close }: { id: string; back?: () => void;
   );
 }
 
-function VersionRow({ d, v, addon, largest }: { d: Detail; v: Version; addon?: Version; largest: number }) {
+function VersionRow({ d, v, addon }: { d: Detail; v: Version; addon?: Version }) {
   const { lib } = useApp();
   const [open, setOpen] = useState(false);
   const wanted = addon ? [v, addon] : [v];
@@ -396,9 +395,8 @@ function VersionRow({ d, v, addon, largest }: { d: Detail; v: Version; addon?: V
     <div className="offer">
       <button className="name" onClick={() => setOpen(!open)} aria-expanded={open}>
         <ChevronRight size={14} className={open ? "turn" : ""} />
-        <span className="title"><b>{v.label}</b><small>{v.format}</small></span>
+        <span className="title"><b>{v.label}</b><small><span className="weight num">{size(v.size)}</span>{v.format}</small></span>
       </button>
-      <Mass bytes={v.size} share={v.size / largest} />
       <span className="slots">
         <Slot d={d} wanted={wanted} side="local" />
         {lib?.state.backup.path && <Slot d={d} wanted={wanted} side="backup" />}

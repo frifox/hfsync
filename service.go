@@ -178,13 +178,23 @@ func (s *Service) SetFolder(backup bool, path string) error {
 	return s.cfg.save()
 }
 
-// SetToken stores a Hugging Face access token for this app; "" removes it.
-func (s *Service) SetToken(token string) error {
+// SetToken stores a Hugging Face access token for this app and returns the name
+// of its account; "" removes it. A token that Hugging Face rejects isn't stored.
+// If it can't be checked, such as offline, it is stored and the name is empty.
+func (s *Service) SetToken(ctx context.Context, token string) (string, error) {
+	token = strings.TrimSpace(token)
+	user := ""
+	if token != "" {
+		var err error
+		if user, err = hub.New(token).User(ctx); errors.Is(err, hub.ErrToken) {
+			return "", err
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.cfg.Token = strings.TrimSpace(token)
+	s.cfg.Token = token
 	s.dl.SetToken(s.token())
-	return s.cfg.save()
+	return user, s.cfg.save()
 }
 
 // Presence says how much of a version a location holds.

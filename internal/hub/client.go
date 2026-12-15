@@ -60,6 +60,19 @@ func (c *Client) request(ctx context.Context, u string) (*http.Request, error) {
 	return req, nil
 }
 
+// ErrToken means Hugging Face doesn't accept a token.
+var ErrToken = errors.New("Hugging Face doesn't recognize this token. Check that you copied all of it and that it hasn't been revoked.")
+
+// User returns the name of the account the client's token belongs to.
+func (c *Client) User(ctx context.Context) (string, error) {
+	var who struct{ Name string }
+	_, err := c.getJSON(ctx, endpoint+"/api/whoami-v2", &who)
+	if e := (*statusError)(nil); errors.As(err, &e) && e.code == http.StatusUnauthorized {
+		return "", ErrToken
+	}
+	return who.Name, err
+}
+
 type statusError struct {
 	code int
 	msg  string

@@ -146,8 +146,6 @@ button.name > svg { flex: none; color: var(--soft); }
 .cell .num { font-weight: 520; }
 .cell .note { font-size: 12px; color: var(--warn); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Size of a version, with a bar to compare it with the others */
-.mass { flex: 1; min-width: 46px; max-width: 150px; display: flex; flex-direction: column; gap: 4px; line-height: 1.2; font-weight: 520; }
-.mass i { height: 4px; min-width: 2px; border-radius: 1.5px; background: color-mix(in srgb, var(--ink) 30%, transparent); }
 /* The delete button lies over the mark and swaps with it, so nothing moves. */
 .slot { position: relative; flex: none; width: 15px; height: 15px; display: grid; place-items: center; }
 .slot button { position: absolute; inset: -5px; padding: 0; opacity: 0; }
@@ -215,9 +213,9 @@ button.name > svg { flex: none; color: var(--soft); }
 .banner.stopped { flex-wrap: wrap; background: color-mix(in srgb, var(--bad) 14%, transparent); } .banner.stopped span { flex: 1 1 160px; }
 .addon { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: var(--fill); font-weight: 540; } .addon small { flex-basis: 100%; }
 .addon select { margin-left: auto; background: var(--raised); }
-.offer { display: grid; grid-template-columns: minmax(0, 1fr) 58px auto; align-items: center; gap: 12px; min-height: 48px; border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent); }
+.offer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 48px; border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent); }
 .offer:last-child { border-bottom: 0; }
-.offer .title b { white-space: normal; overflow-wrap: anywhere; } .offer .mass { font-size: 12.5px; min-width: 0; }
+.offer .title b { white-space: normal; overflow-wrap: anywhere; } .offer .weight { color: var(--ink); font-weight: 520; margin-right: 8px; }
 .slots { display: flex; gap: 6px; }
 .slot-cell { width: 79px; min-height: 28px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; white-space: nowrap; } .slot-cell > button { width: 100%; min-height: 27px; } .slot-cell > button svg { color: var(--soft); }
 .slot-cell.has { color: var(--soft); } .slot-cell .bar { min-width: 0; }
@@ -247,6 +245,10 @@ dialog::backdrop { background: light-dark(#14191c4d, #0c0f1199); }
 .card h3 + form { margin-top: 8px; }
 .card form + :is(p, .link) { margin-top: 8px; font-size: 12.5px; }
 .card .strip { border-top: 1px solid var(--line); margin: 14px -15px -15px; padding: 10px 15px 9px; font-size: 12.5px; }
+/* A short confirmation above the button that was pressed */
+.tipped { position: relative; display: inline-flex; }
+.tip { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 2; white-space: nowrap; padding: 6px 10px; border-radius: 7px; background: var(--ink); color: var(--ground); font-size: 12.5px; font-weight: 540; box-shadow: 0 4px 14px rgb(0 0 0 / .28); }
+.tip::after { content: ""; position: absolute; top: 100%; right: 22px; border: 5px solid transparent; border-top-color: var(--ink); border-bottom: 0; }
 .snippet { display: flex; align-items: center; gap: 6px; min-height: 26px; } .snippet code { flex: 1; }
 
 @keyframes appear { from { opacity: 0; } }

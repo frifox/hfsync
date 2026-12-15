@@ -48,11 +48,6 @@ export function Bar({ value, side, label }: { value: number; side: Side; label: 
   );
 }
 
-/** A size and a bar for it; share is its part of the largest one shown. */
-export function Mass({ bytes, share }: { bytes: number; share: number }) {
-  return <span className="mass num">{size(bytes)}<i style={{ width: `${Math.min(100, share * 100)}%` }} /></span>;
-}
-
 /** Lights up a model's blocks in the sidebar's disk maps. Done on the elements
  *  directly, as rendering the whole app for every pointer move is wasteful. */
 export function point(id: string | null) {
