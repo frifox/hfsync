@@ -195,7 +195,9 @@ button.name > svg { flex: none; color: var(--soft); }
 .hit .label { display: block; flex: 0 1 auto !important; min-width: 0; min-height: 0; overflow: hidden; text-overflow: ellipsis; background: none; padding: 0; border-radius: 3px; font-size: 13.5px; font-weight: 590; font-stretch: 92%; text-align: left; white-space: inherit; overflow-wrap: inherit; }
 .hit .label:is(:hover, :active) { background: none !important; }
 .hit .num { display: flex; align-items: center; gap: 5px; font-size: 12px; } .hit .num svg { opacity: .7; }
-.hit.treed { grid-template-columns: auto 8px 116px minmax(0, 1fr) var(--rest); gap: 10px; }
+/* The tree lines take their room from Publisher, so the columns after it stay
+   put. --deep is the row's level. */
+.hit.treed { grid-template-columns: auto 8px max(56px, calc(156px - 18px * var(--deep, 0))) minmax(0, 1fr) var(--rest); gap: 10px; }
 /* Tree lines: one 18px column per level, then the arrow. Rows touch, so the
    pieces join up. */
 .gutter { align-self: stretch; display: flex; margin-right: -6px; --rail: color-mix(in srgb, var(--soft) 48%, transparent); }

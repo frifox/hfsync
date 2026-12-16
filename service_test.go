@@ -56,17 +56,18 @@ func TestVolumeGuards(t *testing.T) {
 
 func TestParentOf(t *testing.T) {
 	for _, c := range []struct {
-		tags             []string
-		parent, relation string
+		tags   []string
+		parent string
 	}{
-		{[]string{"gguf", "base_model:Q/base", "base_model:quantized:Q/base"}, "Q/base", "quantized"},
-		{[]string{"base_model:merge:a/x", "base_model:merge:b/y", "base_model:a/x"}, "a/x", "merge"},
-		{[]string{"base_model:me/self", "base_model:finetune:me/self"}, "", ""},
-		{[]string{"base_model:../evil"}, "", ""},
-		{[]string{"gguf"}, "", ""},
+		{[]string{"gguf", "base_model:Q/base", "base_model:quantized:Q/base"}, "Q/base"},
+		{[]string{"base_model:finetune:Q/base"}, "Q/base"},
+		{[]string{"base_model:merge:a/x", "base_model:merge:b/y", "base_model:a/x"}, "a/x"},
+		{[]string{"base_model:me/self", "base_model:finetune:me/self"}, ""},
+		{[]string{"base_model:../evil"}, ""},
+		{[]string{"gguf"}, ""},
 	} {
-		if p, r := parentOf("me/self", c.tags); p != c.parent || r != c.relation {
-			t.Errorf("%v: %q %q", c.tags, p, r)
+		if p := parentOf("me/self", c.tags); p != c.parent {
+			t.Errorf("%v: %q", c.tags, p)
 		}
 	}
 }

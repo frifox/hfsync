@@ -414,31 +414,25 @@ type Result struct {
 	Formats   []string `json:"formats"`
 	Modified  string   `json:"modified"`
 	Gated     bool     `json:"gated"`
-	Parent    string   `json:"parent"`   // model this one was made from, if its publisher says so
-	Relation  string   `json:"relation"` // "quantized", "finetune", "adapter", "merge" or ""
+	Parent    string   `json:"parent"` // model this one was made from, if its publisher says so
 }
 
 // parentOf reads the base_model tags: "base_model:<id>" and, usually,
 // "base_model:<relation>:<id>". Merges name several models; the first counts.
-func parentOf(id string, tags []string) (parent, relation string) {
+func parentOf(id string, tags []string) string {
 	for _, t := range tags {
-		rest, ok := strings.CutPrefix(t, "base_model:")
+		base, ok := strings.CutPrefix(t, "base_model:")
 		if !ok {
 			continue
 		}
-		rel, base, ok := strings.Cut(rest, ":")
-		if !ok {
-			rel, base = "", rest
+		if i := strings.LastIndexByte(base, ':'); i >= 0 {
+			base = base[i+1:]
 		}
-		if base == id || hfcache.ValidID(base) != nil || parent != "" && base != parent {
-			continue
-		}
-		parent = base
-		if rel != "" {
-			relation = rel
+		if base != id && hfcache.ValidID(base) == nil {
+			return base
 		}
 	}
-	return parent, relation
+	return ""
 }
 
 // Format is a model file format, by its tag on Hugging Face.
@@ -459,7 +453,7 @@ func (s *Service) Formats() []Format { return formats }
 func result(m hub.Model) Result {
 	r := Result{ID: m.ID, Downloads: m.Downloads, Likes: m.Likes, Task: strings.ReplaceAll(m.Task, "-", " "),
 		Modified: m.Modified, Gated: bool(m.Gated), Formats: []string{}}
-	r.Parent, r.Relation = parentOf(m.ID, m.Tags)
+	r.Parent = parentOf(m.ID, m.Tags)
 	for _, f := range formats {
 		if slices.Contains(m.Tags, f.Tag) {
 			r.Formats = append(r.Formats, f.Name)

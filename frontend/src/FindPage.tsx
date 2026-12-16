@@ -141,8 +141,6 @@ function grow(results: Result[]): Branch[] {
   return [...roots];
 }
 
-const relations: Record<string, string> = { quantized: "quantized", finetune: "fine-tuned", adapter: "adapter", merge: "merge" };
-
 function Hit({ id, r, on, open, status, tree }: {
   id: string; r?: Result; on: boolean; open: () => void; status: Status;
   /** rails: for each level above, whether its line goes on below this row. */
@@ -150,7 +148,7 @@ function Hit({ id, r, on, open, status, tree }: {
 }) {
   const [owner, name] = split(id);
   return (
-    <div className={tree ? "hit treed" : "hit"} aria-current={on} title={id} onClick={(e) => { if (!(e.target as Element).closest("button")) open(); }}
+    <div className={tree ? "hit treed" : "hit"} style={tree && { "--deep": tree.rails.length } as CSSProperties} aria-current={on} title={id} onClick={(e) => { if (!(e.target as Element).closest("button")) open(); }}
       onMouseDown={(e) => { if (e.button === 1 && tree?.count) { e.preventDefault(); tree.flip(); } /* scroll wheel */ }}>
       {tree && (
         <span className="gutter">
@@ -168,7 +166,6 @@ function Hit({ id, r, on, open, status, tree }: {
         <button className="label" onClick={open}>{name}</button>
         {r?.gated && <Lock size={11} aria-label="Needs approval" />}
         {tree && tree.closed && <span className="tag">{tree.count} hidden</span>}
-        {tree && tree.rails.length > 0 && r?.relation && <span className="tag">{relations[r.relation] ?? r.relation}</span>}
       </span>
       <Capabilities task={r?.task ?? ""} />
       <span className="dim formats">{r?.formats.join(", ")}</span>

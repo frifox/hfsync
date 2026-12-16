@@ -39,16 +39,19 @@ mkdir -p frontend/dist && touch frontend/dist/index.html
 "$WORK/bin/wails3" generate bindings -ts -clean -d frontend/bindings
 (cd frontend && npm install --no-audit --no-fund --loglevel=error && npm run build)
 
-export MACOSX_DEPLOYMENT_TARGET=15.0 CGO_ENABLED=1 CGO_CFLAGS=-mmacosx-version-min=15.0 CGO_LDFLAGS=-mmacosx-version-min=15.0
+# The oldest macOS it runs on. Go's linker sets one of its own unless told twice.
+MIN=$(plutil -extract LSMinimumSystemVersion raw build/darwin/Info.plist)
+export MACOSX_DEPLOYMENT_TARGET=$MIN CGO_ENABLED=1 CGO_CFLAGS=-mmacosx-version-min=$MIN CGO_LDFLAGS=-mmacosx-version-min=$MIN
+LDFLAGS="-extldflags=-mmacosx-version-min=$MIN"
 if [ "$MODE" = server ]; then
-  go build -tags production,server -o "$DIR/hfsync-server" .
+  go build -tags production,server -ldflags "$LDFLAGS" -o "$DIR/hfsync-server" .
   exit
 fi
 
 APP="$WORK/HFSync.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-go build -tags production -trimpath -buildvcs=false -ldflags "-s -w" -o "$APP/Contents/MacOS/HFSync" .
+go build -tags production -trimpath -buildvcs=false -ldflags "-s -w $LDFLAGS" -o "$APP/Contents/MacOS/HFSync" .
 cp build/darwin/Info.plist "$APP/Contents/"
 if [ -n "${VERSION:-}" ]; then
   plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"

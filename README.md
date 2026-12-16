@@ -11,7 +11,7 @@ Find AI models on Hugging Face, download the version that fits your Mac, and kee
 - **Free up space:** see what your models take up, and delete them from your Mac, your backup or both.
 
 ## How to install
-You need a Mac with Apple silicon (M1 or newer) and macOS 15 or later.
+You need a Mac with Apple silicon (M1 or newer) and macOS 14 or later.
 
 1. Download **[HFSync-arm64.zip](https://github.com/frifox/hfsync/releases/latest/download/HFSync-arm64.zip)**.
 2. Unzip it and move **HFSync** to your Applications folder.
