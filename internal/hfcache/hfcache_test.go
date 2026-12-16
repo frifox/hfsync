@@ -313,3 +313,19 @@ func TestCopyFileFromOtherCache(t *testing.T) {
 		t.Errorf("damaged source: leftover %v, %d bytes counted", exists(partial), n)
 	}
 }
+
+func TestInterruptedSharedFile(t *testing.T) {
+	r := Root{Path: t.TempDir()}
+	etag := strings.Repeat("a", 64)
+	repo := &Repo{Unfinished: []string{etag}}
+	files := []Want{{Path: "Q4/x.gguf", ETag: etag}, {Path: "Q8/x.gguf", ETag: etag}, {Path: "Q4/y.gguf", ETag: strings.Repeat("b", 64)}}
+	if got := r.Interrupted(repo, "a/b", "main", files); len(got) != 2 {
+		t.Errorf("unknown version: %v", got)
+	}
+	if err := os.MkdirAll(filepath.Dir(r.pointer("a/b", "main", "Q4/x.gguf")), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Interrupted(repo, "a/b", "main", files); len(got) != 1 || !got["Q4/x.gguf"] {
+		t.Errorf("got %v, want only Q4/x.gguf", got)
+	}
+}

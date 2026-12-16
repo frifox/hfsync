@@ -52,6 +52,8 @@ Point at a progress bar to pause or cancel a download. **Activity** lists all do
 - **Deleting is safe for your other models:** some models share files. HFSync keeps any file another model still needs.
 - **Backups are checked:** each copy is read back from the disk to make sure it isn't damaged.
 - **Light or dark:** HFSync follows your Mac. To pick one yourself, use the switch at the top right of **Settings**.
+- **Keep some internet for others:** set a **Maximum download speed** in **Settings**.
+- **Unreliable internet:** **Settings** can have failed downloads retried by themselves, a number of times or until they work.
 - **Private models, and models that need approval:** add your Hugging Face token in **Settings**. If a model has a lock, ask for access on its Hugging Face page first.
 
 ## Building from source

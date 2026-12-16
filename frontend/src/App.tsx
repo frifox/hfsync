@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, ArrowRight, Copy, HardDrive, Library as LibraryIcon, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Pause, Play, Search, Settings as Gear, Sun, X } from "lucide-react";
+import { Activity, ArrowDownToLine, ArrowRight, Check, ChevronRight, CircleAlert, CircleDashed, Copy, HardDrive, Library as LibraryIcon, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Pause, Play, Search, Settings as Gear, Sun, X } from "lucide-react";
 import { Clipboard, Events } from "@wailsio/runtime";
 import { Service } from "../bindings/hfsync";
-import type { Cached, Item, Job, Library, Location, State } from "../bindings/hfsync/models";
-import { AppCtx, Bar, destination, errorText, Modal, percent, size, placeName, useApp, type Ctx, type Side } from "./ui";
+import type { Cached, Item, Job, JobFile, Library, Location, State } from "../bindings/hfsync/models";
+import { AppCtx, Bar, destination, errorText, Modal, percent, size, placeName, Stopping, useApp, type Ctx, type Side } from "./ui";
 import { LibraryPage } from "./LibraryPage";
 import { FindPage } from "./FindPage";
 
@@ -118,10 +118,13 @@ function ActivityPage() {
   const status = (j: Job) => {
     if (j.state === "failed") return j.error;
     if (j.state === "done") return `Done, ${size(j.total)} checked`;
+    if (j.state === "queued" && j.retryAt) return `Retry ${j.retry} in ${duration(Math.max(0, (j.retryAt - Date.now()) / 1000))}: ${j.error}`;
     if (j.state === "queued") return "Waiting";
     const part = `${size(j.done)} of ${size(j.total)}`;
     if (j.state === "paused") return `Paused at ${part}`;
+    if (j.stopping) return part;
     if (j.phase === "waiting") return `${part}, waiting for macOS to free up space`;
+    if (j.phase === "repairing") return `${part}, replacing damaged parts of ${j.file}`;
     if (j.phase === "verifying") return `${part}, checking ${j.file}`;
     const left = j.speed > 0 ? (j.total - j.done) / j.speed : 0;
     return `${part}${j.speed ? `, ${size(j.speed)}/s` : ""}${left > 5 ? `, ${duration(left)} left` : ""}`;
@@ -131,25 +134,59 @@ function ActivityPage() {
       <header><h1>Activity</h1><span className="grow" />{jobs.some((j) => j.state === "done") && <button onClick={() => Service.ClearFinished()}>Clear finished</button>}</header>
       <div className="scroll">
         {jobs.length === 0 && <div className="empty">Downloads and backups will appear here.</div>}
-        {[...jobs].reverse().map((j) => {
-          const [from, to] = what(j);
-          return (
-            <div className={`job ${j.state}`} key={j.id}>
-              <div className="title"><b>{j.model.split("/").pop()}{j.label && ` ${j.label}`}</b><small>{from} <ArrowRight size={11} /> {to}</small></div>
-              <div className="tools">
-              {(j.state === "running" || j.state === "queued") && <button className="icon" aria-label="Pause" title="Pause" onClick={() => Service.Pause(j.id)}><Pause size={15} /></button>}
-              {(j.state === "paused" || j.state === "failed") && <button className="icon" aria-label="Resume" title="Resume" onClick={() => Service.Resume(j.id)}><Play size={15} /></button>}
-              <button className="icon" aria-label={j.state === "done" ? "Remove from list" : "Cancel and discard"} title={j.state === "done" ? "Remove from list" : "Cancel and discard"} onClick={() => Service.CancelJob(j.id)}><X size={15} /></button>
-              </div>
-              <div className="progress">
-                <Bar value={j.state === "done" ? 100 : percent(j)} side={destination(j)} label={j.model} />
-                <small className={j.state === "failed" ? "error" : "num"}>{status(j)}</small>
-              </div>
-            </div>
-          );
-        })}
+        {[...jobs].reverse().map((j) => <JobRow key={j.id} j={j} route={what(j)} status={status(j)} />)}
       </div>
     </section>
+  );
+}
+
+function JobRow({ j, route: [from, to], status }: { j: Job; route: string[]; status: string }) {
+  const [open, setOpen] = useState(false);
+  const name = `${j.model.split("/").pop()}${j.label && ` ${j.label}`}`;
+  return (
+    <div className={`job ${j.state}`}>
+      <div className="head" onClick={() => setOpen(!open)}>
+        <button className="icon expand" aria-expanded={open} aria-label={`Files of ${name}`} title="Files"><ChevronRight size={14} className={open ? "turn" : ""} /></button>
+        <div className="title"><b>{name}</b><small>{from} <ArrowRight size={11} /> {to}</small></div>
+        <div className="tools" onClick={(e) => e.stopPropagation()}>
+          {j.stopping ? <Stopping job={j} /> : (j.state === "running" || j.state === "queued") && <button className="icon" aria-label="Pause" title="Pause" onClick={() => Service.Pause(j.id)}><Pause size={15} /></button>}
+          {!j.stopping && (j.state === "paused" || j.state === "failed" || j.retryAt > 0) && <button className="icon" aria-label={j.retryAt ? "Retry now" : "Resume"} title={j.retryAt ? "Retry now" : "Resume"} onClick={() => Service.Resume(j.id)}><Play size={15} /></button>}
+          {j.stopping !== "cancelling" && <button className="icon" aria-label={j.state === "done" ? "Remove from list" : "Cancel and discard"} title={j.state === "done" ? "Remove from list" : "Cancel and discard"} onClick={() => Service.CancelJob(j.id)}><X size={15} /></button>}
+        </div>
+        <div className="progress">
+          <Bar value={j.state === "done" ? 100 : percent(j)} side={destination(j)} label={j.model} />
+          <small className={j.state === "failed" || j.retryAt ? "error" : "num"}>{status}</small>
+        </div>
+      </div>
+      {open && <JobFiles j={j} />}
+    </div>
+  );
+}
+
+function JobFiles({ j }: { j: Job }) {
+  const [files, setFiles] = useState<JobFile[]>([]);
+  // Every update of the transfers is a new j.
+  useEffect(() => {
+    let live = true;
+    Service.JobFiles(j.id).then((f) => { if (live && f) setFiles(f); }, () => {});
+    return () => { live = false; };
+  }, [j]);
+  const state = (f: JobFile) => {
+    if (f.state === "done") return "Done";
+    if (f.state === "failed") return "Failed";
+    const part = `${Math.floor(f.size ? (f.done / f.size) * 100 : 0)}%`;
+    if (f.state === "waiting") return f.done > 0 ? `${j.state === "paused" ? "Paused" : "Waiting"} at ${part}` : "Waiting";
+    return j.phase === "verifying" ? "Checking" : j.phase === "repairing" ? `Repairing, ${part}` : part;
+  };
+  return (
+    <ul className="files">
+      {files.map((f) => (
+        <li key={f.path} className={f.state}>
+          {f.state === "done" ? <Check size={13} /> : f.state === "failed" ? <CircleAlert size={13} /> : f.state === "active" ? <ArrowDownToLine size={13} /> : <CircleDashed size={13} />}
+          <span>{f.path}</span><small className="num">{size(f.size)}</small><small className="num">{state(f)}</small>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -221,6 +258,48 @@ function ThemeSwitch({ theme, act }: { theme: string; act: (p: Promise<unknown>)
   );
 }
 
+/** Saved on Enter, on leaving the field, and on closing Settings. */
+function SpeedField({ speed, act, fail }: { speed: number; act: (p: Promise<unknown>) => Promise<void>; fail: (problem: string) => void }) {
+  const [text, setText] = useState(speed ? String(speed / 1e6) : "");
+  const saved = useRef(speed);
+  const save = () => {
+    const n = Math.round(Number(text.trim().replace(",", ".")) * 1e6);
+    if (!(n >= 0)) return fail("Enter the maximum download speed as a number, such as 10, or leave it empty for no limit.");
+    if (n === saved.current) return;
+    act(Service.SetMaxSpeed(n).then(() => { saved.current = n; }));
+  };
+  const latest = useRef(save);
+  latest.current = save;
+  useEffect(() => () => latest.current(), []);
+  return (
+    <form className="strip speed" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <label htmlFor="speed" className="dim">Maximum download speed</label>
+      <input id="speed" inputMode="decimal" autoComplete="off" placeholder="No limit" value={text} onChange={(e) => setText(e.target.value)} onBlur={save} />
+      <span className="dim">MB/s</span>
+    </form>
+  );
+}
+
+function RetryField({ retries, act }: { retries: number; act: (p: Promise<unknown>) => Promise<void> }) {
+  const [mode, setMode] = useState(retries < 0 ? "always" : retries ? "some" : "never");
+  const [text, setText] = useState(String(retries > 0 ? retries : 3));
+  const set = (n: number) => act(Service.SetRetries(n));
+  return (
+    <div className="strip speed">
+      <label htmlFor="retry" className="dim">Retry failed downloads</label>
+      {/* Always there, so that nothing moves when it's needed. */}
+      <input className="few" style={{ visibility: mode === "some" ? "visible" : "hidden" }} inputMode="numeric" autoComplete="off" aria-label="Number of retries" value={text}
+        onChange={(e) => { const t = e.target.value.replace(/\D/g, "").slice(0, 3); setText(t); if (Number(t)) set(Number(t)); }}
+        onBlur={() => { if (mode === "some" && !Number(text)) { setText("3"); set(3); } }} />
+      <select id="retry" value={mode} onChange={(e) => { const m = e.target.value; setMode(m); set(m === "always" ? -1 : m === "some" ? Number(text) || 3 : 0); }}>
+        <option value="never">Don't retry</option>
+        <option value="some">Number of times</option>
+        <option value="always">Until it works</option>
+      </select>
+    </div>
+  );
+}
+
 function SettingsDialog({ lib, reload, close }: { lib: Library; reload: () => void; close: () => void }) {
   const { state } = lib;
   const [token, setToken] = useState("");
@@ -263,12 +342,15 @@ function SettingsDialog({ lib, reload, close }: { lib: Library; reload: () => vo
       </section>
 
       <section className="card">
-        <h3>Hugging Face token</h3>
+        <h3>Hugging Face</h3>
+        <p className="dim field">Access token</p>
         <form className="buttons left" onSubmit={(e) => { e.preventDefault(); if (!saving) saveToken(); }}>
           <input type="password" autoComplete="off" placeholder="hf_…" aria-label="Access token" value={token} onChange={(e) => setToken(e.target.value)} />
           <span className="tipped" role="status"><button disabled={!token.trim() || saving}>{saving ? "Checking…" : "Save"}</button>{added && <span className="tip">{added}</span>}</span>
           {state.token === "app" && <button type="button" onClick={() => { setAdded(""); act(Service.SetToken("")); }}>Remove</button>}
         </form>
+        <SpeedField speed={state.maxSpeed} act={act} fail={setProblem} />
+        <RetryField retries={state.retries} act={act} />
       </section>
       <div className="buttons"><button autoFocus onClick={close}>Done</button></div>
     </Modal>

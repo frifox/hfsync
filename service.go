@@ -51,6 +51,8 @@ type State struct {
 	BackupAuto bool     `json:"backupAuto"` // following the app's own disk
 	Token      string   `json:"token"`      // "", "app" or "system"
 	Theme      string   `json:"theme"`      // "light", "dark" or "" for the system's
+	MaxSpeed   int64    `json:"maxSpeed"`   // of downloads, in bytes per second; 0 = no limit
+	Retries    int      `json:"retries"`    // of a failed download; -1 = until it works
 }
 
 func NewService() (*Service, error) {
@@ -64,12 +66,29 @@ func NewService() (*Service, error) {
 	}
 	s := &Service{cfg: loadConfig(), standard: standard, trees: map[string][]hfcache.Want{}}
 	s.dl = &hub.Downloader{Client: hub.New(s.token()), StateDir: filepath.Join(dir, "partial")}
+	s.dl.Limit.Set(s.cfg.MaxSpeed)
 	s.jobs = newQueue(func() {
 		if app := application.Get(); app != nil {
 			app.Event.Emit("changed", "")
 		}
 	})
+	s.jobs.retries = s.retries
 	return s, nil
+}
+
+// retries decides how often a download may be retried after an error.
+func (s *Service) retries(err error) int {
+	s.mu.Lock()
+	n := s.cfg.Retries
+	s.mu.Unlock()
+	const damaged = 3 // each may write or transfer a whole big file again
+	switch {
+	case hub.Refused(err):
+		return 0
+	case (hfcache.IsCorrupt(err) || errors.Is(err, hub.ErrDamaged)) && (n < 0 || n > damaged):
+		return damaged
+	}
+	return n
 }
 
 func (s *Service) token() string {
@@ -128,7 +147,7 @@ func (s *Service) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st.LocalAuto, st.BackupAuto = s.cfg.Local == "", s.cfg.Backup == ""
-	st.Theme = s.cfg.Theme
+	st.Theme, st.MaxSpeed, st.Retries = s.cfg.Theme, s.cfg.MaxSpeed, s.cfg.Retries
 	if s.cfg.Token != "" {
 		st.Token = "app"
 	} else if systemToken() != "" {
@@ -191,6 +210,31 @@ func (s *Service) SetTheme(theme string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cfg.Theme = theme
+	return s.cfg.save()
+}
+
+// SetMaxSpeed limits downloads from Hugging Face, running ones too, to a number
+// of bytes per second. 0 removes the limit.
+func (s *Service) SetMaxSpeed(speed int64) error {
+	if speed != 0 && speed < 100_000 {
+		return errors.New("the maximum download speed must be at least 0.1 MB/s")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dl.Limit.Set(speed)
+	s.cfg.MaxSpeed = speed
+	return s.cfg.save()
+}
+
+// SetRetries sets how often a failed download starts again by itself: 0 for
+// never, -1 for until it works.
+func (s *Service) SetRetries(n int) error {
+	if n < -1 {
+		return errors.New("that's not a number of retries")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg.Retries = n
 	return s.cfg.save()
 }
 
@@ -578,7 +622,8 @@ func (s *Service) Model(ctx context.Context, id string) (*Detail, error) {
 				return
 			}
 			p.Need = root.Need(id, info.Commit, wants)
-			p.Interrupted = slices.ContainsFunc(wants, func(w hfcache.Want) bool { return slices.Contains(r.Unfinished, w.ETag) })
+			open := root.Interrupted(r, id, info.Commit, files)
+			p.Interrupted = slices.ContainsFunc(wants, func(w hfcache.Want) bool { return open[w.Path] })
 		}
 		root, err := s.localRoot()
 		look(&v.Local, root, err, local)
@@ -627,9 +672,18 @@ func (s *Service) Download(ctx context.Context, id, commit, label string, paths 
 		return err
 	}
 	before := fileMap(repo)
+	missing := root.Missing(id, commit, wants)
+	files := make([]JobFile, len(wants))
+	for i, w := range wants {
+		files[i] = JobFile{Path: w.Path, Size: w.Size, Done: w.Size}
+		if slices.Contains(missing, w) {
+			files[i].Done = s.dl.Saved(w, root.PartialPath(id, w.ETag))
+		}
+	}
 	fetch := s.fetch(id, commit, !toBackup)
 	s.jobs.add(&job{
 		Job:   Job{Kind: "download", Backup: toBackup, Model: id, Label: label, Total: total},
+		files: files,
 		paths: sorted(paths),
 		run: func(ctx context.Context, p hfcache.Progress) error {
 			if !mounted(root.Path) {
@@ -692,12 +746,7 @@ func (s *Service) interrupted(ctx context.Context, root hfcache.Root, id string)
 	if err != nil {
 		return "", nil, err
 	}
-	open := map[string]bool{}
-	for _, w := range files {
-		if slices.Contains(repo.Unfinished, w.ETag) {
-			open[w.Path] = true
-		}
-	}
+	open := root.Interrupted(repo, id, info.Commit, files)
 	for _, v := range versions(files, fileMap(repo), nil, true) {
 		if slices.ContainsFunc(v.Files, func(f FileAt) bool { return open[f.Path] }) {
 			vs = append(vs, v)
@@ -845,8 +894,13 @@ func (s *Service) Copy(items []Item, toBackup bool) error {
 			return fmt.Errorf("%s has nothing to copy there", it.ID)
 		}
 		id, present := it.ID, sorted(present)
+		files := make([]JobFile, len(present))
+		for i, p := range present {
+			files[i] = JobFile{Path: p, Size: have[p].Size, State: "waiting"}
+		}
 		s.jobs.add(&job{
 			Job:   Job{Kind: kind, Backup: toBackup, Model: id, Label: it.Label, Total: total},
+			files: files,
 			paths: present,
 			run: func(ctx context.Context, p hfcache.Progress) error {
 				if !mounted(src.Path) || !mounted(dst.Path) {
@@ -919,7 +973,11 @@ func (s *Service) Delete(items []Item, fromBackup bool) error {
 }
 
 // Jobs lists transfers.
-func (s *Service) Jobs() []Job      { return s.jobs.list() }
+func (s *Service) Jobs() []Job { return s.jobs.list() }
+
+// JobFiles lists the files of a transfer and how far each one is.
+func (s *Service) JobFiles(id int) []JobFile { return s.jobs.files(id) }
+
 func (s *Service) Pause(id int)     { s.jobs.pause(id) }
 func (s *Service) Resume(id int)    { s.jobs.resume(id) }
 func (s *Service) CancelJob(id int) { s.jobs.cancelJob(id) }

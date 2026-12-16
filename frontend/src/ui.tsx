@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, CircleAlert, CircleDashed, Pause, Search, X } from "lucide-react";
+import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
+import { Check, CircleAlert, CircleDashed, LoaderCircle, Pause, Search, X } from "lucide-react";
 import { Service } from "../bindings/hfsync";
 import type { Item, Job, Library, Presence, Version } from "../bindings/hfsync/models";
 
@@ -56,21 +56,28 @@ export function Bar({ value, side, label }: { value: number; side: Side; label: 
  *  download: that can go on later where it stopped, a copy can't. */
 export function Transfer({ job, what }: { job: Job; what: string }) {
   const { run } = useApp();
-  const [stopping, setStopping] = useState(false);
   const download = job.kind === "download";
   const of = job.label || "the whole model";
-  // The buttons stay off until the transfer has stopped and this goes away.
-  const stop = async (p: Promise<unknown>) => { setStopping(true); if (!await run(p)) setStopping(false); };
+  if (job.stopping) return <Stopping job={job} />;
   return (
     <span className="swap">
       <Bar value={percent(job)} side={destination(job)} label={what} />
       <small className="num">{job.state === "queued" ? "Waiting" : `${Math.floor(percent(job))}%`}</small>
       <span className="over">
-        {download && <button className="small" disabled={stopping} title={`Pause the download of ${of}, to resume later`} aria-label={`Pause: ${what}`}
-          onClick={() => stop(Service.Pause(job.id))}><Pause size={12} /><span>Pause</span></button>}
-        <button className="small danger" disabled={stopping} title={`Cancel the ${download ? "download" : "copy"} of ${of} and delete what's unfinished`} aria-label={`Cancel: ${what}`}
-          onClick={() => stop(Service.CancelJob(job.id))}><X size={13} /><span>Cancel</span></button>
+        {download && <button className="small" title={`Pause the download of ${of}, to resume later`} aria-label={`Pause: ${what}`}
+          onClick={() => run(Service.Pause(job.id))}><Pause size={12} /><span>Pause</span></button>}
+        <button className="small danger" title={`Cancel the ${download ? "download" : "copy"} of ${of} and delete what's unfinished`} aria-label={`Cancel: ${what}`}
+          onClick={() => run(Service.CancelJob(job.id))}><X size={13} /><span>Cancel</span></button>
       </span>
+    </span>
+  );
+}
+
+/** Shown from pausing or cancelling a transfer until it has stopped. */
+export function Stopping({ job }: { job: Job }) {
+  return (
+    <span className="stopping" role="status" title="Finishing what is being written to the disk">
+      <LoaderCircle size={13} />{job.stopping === "pausing" ? "Pausing…" : "Cancelling…"}
     </span>
   );
 }

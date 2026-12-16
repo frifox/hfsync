@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -226,8 +227,29 @@ func writeAtomic(path string, data []byte) error {
 // Progress receives the number of bytes handled since the last call.
 type Progress struct {
 	Bytes func(n int64)     // transferred (negative when work is discarded)
-	Phase func(name string) // "copying", "downloading", "verifying", "waiting" (for space)
+	Phase func(name string) // "copying", "downloading", "verifying", "repairing", "waiting" (for space)
 	File  func(path string)
+}
+
+// Interrupted returns which of a revision's files have an unfinished download.
+// Versions may share a file's content, but only the folder of the one being
+// downloaded exists, as it's created first. After an update of the model
+// neither does, and all that have the content are returned.
+func (r Root) Interrupted(repo *Repo, id, commit string, files []Want) map[string]bool {
+	all, started := map[string]bool{}, map[string]bool{}
+	for _, w := range files {
+		if w.ETag == "" || !slices.Contains(repo.Unfinished, w.ETag) {
+			continue
+		}
+		all[w.Path] = true
+		if isDir(filepath.Dir(r.pointer(id, commit, w.Path))) {
+			started[w.Path] = true
+		}
+	}
+	if len(started) > 0 {
+		return started
+	}
+	return all
 }
 
 // FetchFunc downloads a file to partial and verifies it.

@@ -18,6 +18,11 @@ type config struct {
 	Backup string `json:"backup,omitempty"` // chosen backup folder; "" = automatic
 	Token  string `json:"token,omitempty"`
 	Theme  string `json:"theme,omitempty"` // "light" or "dark"; "" = the system's
+	// MaxSpeed limits downloads, in bytes per second; 0 = no limit.
+	MaxSpeed int64 `json:"maxSpeed,omitempty"`
+	// Retries is how often a failed download starts again by itself; -1 = until
+	// it works.
+	Retries int `json:"retries,omitempty"`
 }
 
 func configDir() (string, error) {

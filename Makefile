@@ -1,6 +1,6 @@
 # make                    the same as: make app sign install
 # make app                builds dist/HFSync.app, signed for use on this Mac
-# make install            builds it, then puts it in /Applications
+# make install            builds it, then moves it to /Applications
 # make app sign           builds it signed with your Developer ID
 # make app sign install   the same, then installs it
 #
@@ -36,6 +36,7 @@ install: app
 	@if [ -e "$(DEST)/$(NAME)" ]; then rm -rf "$(DEST)/$(NAME)"; fi
 	@ditto --norsrc --noextattr --noacl "dist/$(NAME)" "$(TARGET)"
 	@codesign --verify --strict "$(TARGET)"
+	@rm -rf "dist/$(NAME)"
 	@echo "Installed $(TARGET)"
 
 # Only replaces HFSync itself, and not while it runs: it may be copying models.
