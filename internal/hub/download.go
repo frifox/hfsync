@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 
 	"hfsync/internal/hfcache"
@@ -122,11 +123,12 @@ func (d *Downloader) chunks(ctx context.Context, f *os.File, u string, w hfcache
 				mu.Lock()
 				from := start + s.Got[i]
 				mu.Unlock()
-				from, err := d.chunk(ctx, f, u, from, min(start+chunkSize, w.Size), w.Size, p.Bytes)
+				from, err := d.chunk(ctx, f, u, from, min(start+chunkSize, w.Size), w.Size, p)
 				mu.Lock()
 				s.Got[i] = from - start
 				b, _ := json.Marshal(s)
-				if saveErr := os.WriteFile(d.statePath(s.Path), b, 0o644); err == nil {
+				// Not worth failing for on a full disk: it's only for resuming.
+				if saveErr := os.WriteFile(d.statePath(s.Path), b, 0o644); err == nil && !errors.Is(saveErr, syscall.ENOSPC) {
 					err = saveErr
 				}
 				mu.Unlock()
@@ -146,9 +148,9 @@ func (d *Downloader) chunks(ctx context.Context, f *os.File, u string, w hfcache
 
 // chunk downloads [from, to), continuing where it stopped after an error. It
 // returns how far it got.
-func (d *Downloader) chunk(ctx context.Context, f *os.File, u string, from, to, size int64, n func(int64)) (int64, error) {
+func (d *Downloader) chunk(ctx context.Context, f *os.File, u string, from, to, size int64, p hfcache.Progress) (int64, error) {
 	for attempt := 0; ; attempt++ {
-		got, err := d.read(ctx, f, u, from, to, size, n)
+		got, err := d.read(ctx, f, u, from, to, size, p)
 		from += got
 		if from == to {
 			return from, nil
@@ -174,7 +176,7 @@ func (d *Downloader) chunk(ctx context.Context, f *os.File, u string, from, to, 
 	}
 }
 
-func (d *Downloader) read(ctx context.Context, f *os.File, u string, from, to, size int64, n func(int64)) (int64, error) {
+func (d *Downloader) read(ctx context.Context, f *os.File, u string, from, to, size int64, p hfcache.Progress) (int64, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stall := time.AfterFunc(stallTimeout+30*time.Second, cancel)
@@ -190,11 +192,16 @@ func (d *Downloader) read(ctx context.Context, f *os.File, u string, from, to, s
 		stall.Reset(stallTimeout)
 		k, err := body.Read(buf[:min(int64(len(buf)), to-from-got)])
 		if k > 0 {
-			if _, err := f.WriteAt(buf[:k], from+got); err != nil {
+			stall.Stop() // writing may have to wait for space
+			err := hfcache.WriteAll(ctx, f.Name(), buf[:k], p, "downloading", func(b []byte) (int, error) {
+				n, err := f.WriteAt(b, from+got)
+				got += int64(n)
+				p.Bytes(int64(n))
+				return n, err
+			})
+			if err != nil {
 				return got, err
 			}
-			got += int64(k)
-			n(int64(k))
 		}
 		if err == io.EOF && from+got < to {
 			return got, io.ErrUnexpectedEOF

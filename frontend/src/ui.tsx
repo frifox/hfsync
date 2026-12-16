@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, CircleAlert, CircleDashed, Search, Trash2, X } from "lucide-react";
+import { Check, CircleAlert, CircleDashed, Search, X } from "lucide-react";
 import { Service } from "../bindings/hfsync";
 import type { Item, Job, Library, Presence, Version } from "../bindings/hfsync/models";
 
@@ -58,7 +58,7 @@ export function Transfer({ job, what }: { job: Job; what: string }) {
   const [stopping, setStopping] = useState(false);
   const title = `Cancel the ${job.kind === "download" ? "download" : "copy"} of ${job.label || "the whole model"} and discard what's unfinished`;
   return (
-    <span className="transfer">
+    <span className="swap">
       <Bar value={percent(job)} side={destination(job)} label={what} />
       <small className="num">{job.state === "queued" ? "Waiting" : `${Math.floor(percent(job))}%`}</small>
       <button className="small danger" disabled={stopping} title={title} aria-label={`Cancel: ${what}`}
@@ -81,17 +81,17 @@ export function Mark({ p, side }: { p: Presence; side: Side }) {
   return null;
 }
 
-/** The mark of a stored model, which turns into a delete button on hover. */
-export function DeletableMark({ p, side, other, item, bytes }: { p: Presence; side: Side; other: Presence; item: Item; bytes: number }) {
+/** What is stored of a model, which turns into a Delete button on hover. */
+export function Stored({ p, side, other, item, bytes, children }: {
+  p: Presence; side: Side; other: Presence; item: Item; bytes: number; children: ReactNode;
+}) {
   const { askDelete } = useApp();
   const safe = other.state === "full" || other.state === "differs"; // a usable copy remains
   return (
-    <span className="slot">
-      <Mark p={p} side={side} />
-      <button className="icon" title={`Delete from ${placeName[side]}`} aria-label={`Delete ${item.id} ${item.label} from ${placeName[side]}`}
-        onClick={() => askDelete([item], side, safe ? [] : [item.id], bytes)}>
-        <Trash2 size={15} />
-      </button>
+    <span className="swap">
+      <Mark p={p} side={side} />{children}
+      <button className="small danger" title={`Delete from ${placeName[side]}`} aria-label={`Delete ${item.id} ${item.label} from ${placeName[side]}`}
+        onClick={() => askDelete([item], side, safe ? [] : [item.id], bytes)}>Delete</button>
     </span>
   );
 }

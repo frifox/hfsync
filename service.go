@@ -36,9 +36,11 @@ type Service struct {
 type Location struct {
 	Path   string `json:"path"` // "" when none is set
 	Online bool   `json:"online"`
-	Free   int64  `json:"free"`
-	Total  int64  `json:"total"`
-	Used   int64  `json:"used"` // by models, set by Library
+	Free   int64  `json:"free"` // including Clearable
+	// Clearable is taken by things macOS removes by itself when space is needed.
+	Clearable int64 `json:"clearable"`
+	Total     int64 `json:"total"`
+	Used      int64 `json:"used"` // by models, set by Library
 }
 
 // State describes the app's settings and disks.

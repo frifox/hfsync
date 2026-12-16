@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, ChevronUp, FolderOpen, Search } from "lucide
 import { Service } from "../bindings/hfsync";
 import { DetailPanel } from "./FindPage";
 import type { Cached, Item, Presence } from "../bindings/hfsync/models";
-import { DeletableMark, jobFor, placeName, point, SearchField, size, Transfer, useApp, versionItem, type Side } from "./ui";
+import { jobFor, placeName, point, SearchField, size, Stored, Transfer, useApp, versionItem, type Side } from "./ui";
 
 const has = (p: Presence) => p.state !== "none";
 const usable = (p: Presence) => has(p) && p.state !== "unfinished";
@@ -30,13 +30,14 @@ function Cell({ model, item, side, here, there, total }: {
   const verb = here.state === "none" ? (toBackup ? "Back up" : "Copy to Local") : here.state === "differs" ? "Update" : "Complete";
   return (
     <div className="cell">
-      {has(here) && <>
-        <DeletableMark p={here} side={side} other={there} item={item} bytes={Math.min(total, here.size)} />
-        <span className="num">{size(here.size)}</span>
-      </>}
-      {here.state === "differs" && <span className="note">Different version</span>}
-      {(here.state === "partial" || here.state === "unfinished") && !canCopy && <span className="note">Incomplete</span>}
-      {canCopy && <button className={toBackup ? "small good" : "small"} onClick={() => copy([item], toBackup)}>{verb}</button>}
+      {has(here) && (
+        <Stored p={here} side={side} other={there} item={item} bytes={Math.min(total, here.size)}>
+          <span className="num">{size(here.size)}</span>
+          {here.state === "differs" && <span className="note">Different version</span>}
+          {(here.state === "partial" || here.state === "unfinished") && !canCopy && <span className="note">Incomplete</span>}
+        </Stored>
+      )}
+      {canCopy && <button className="small good" onClick={() => copy([item], toBackup)}>{verb}</button>}
     </div>
   );
 }
@@ -175,7 +176,7 @@ export function LibraryPage() {
         <footer className="actions">
           <span>{chosen.length} selected</span>
           {online && toBack.length > 0 && <button className="good" onClick={() => copy(items(toBack), true)}>Back up {toBack.length}</button>}
-          {online && toMac.length > 0 && <button onClick={() => copy(items(toMac), false)}>Copy {toMac.length} to Local</button>}
+          {online && toMac.length > 0 && <button className="good" onClick={() => copy(items(toMac), false)}>Copy {toMac.length} to Local</button>}
           <span className="grow" />
           {onMac.length > 0 && <button className="danger" onClick={() => remove(onMac, "local")}>Delete from {placeName.local}…</button>}
           {online && onBack.length > 0 && <button className="danger" onClick={() => remove(onBack, "backup")}>Delete from {placeName.backup}…</button>}

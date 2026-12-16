@@ -1,6 +1,7 @@
 package hfcache
 
 import (
+	"context"
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -74,32 +76,80 @@ func newHasher(etag string, size int64) hash.Hash {
 
 func sum(h hash.Hash) string { return hex.EncodeToString(h.Sum(nil)) }
 
-// FreeSpace returns the bytes available on the volume holding path, which need
-// not exist yet.
-func FreeSpace(path string) (free, total int64, err error) {
+// Space describes a volume.
+type Space struct {
+	Free      int64 // available, including what macOS clears when it's needed
+	Clearable int64 // the part of Free that macOS still has to clear
+	Total     int64
+}
+
+var available = macOSAvailable // replaced in tests
+
+// FreeSpace describes the volume holding path, which need not exist yet.
+func FreeSpace(path string) (Space, error) {
 	for {
 		var st unix.Statfs_t
-		err = unix.Statfs(path, &st)
+		err := unix.Statfs(path, &st)
 		if err == nil {
-			return int64(st.Bavail) * int64(st.Bsize), int64(st.Blocks) * int64(st.Bsize), nil
+			now := int64(st.Bavail) * int64(st.Bsize)
+			// 0 on disks where macOS clears nothing, such as exFAT ones.
+			free := max(now, available(path))
+			return Space{Free: free, Clearable: free - now, Total: int64(st.Blocks) * int64(st.Bsize)}, nil
 		}
 		parent := filepath.Dir(path)
 		if !errors.Is(err, fs.ErrNotExist) || parent == path {
-			return 0, 0, err
+			return Space{}, err
 		}
 		path = parent
+	}
+}
+
+var (
+	clearPoll = 2 * time.Second
+	clearWait = 10 * time.Minute
+)
+
+// WriteAll writes b with write, which continues where it left off. When the disk
+// is full but macOS can clear space, which it does in the background, it waits
+// for that. phase is what to report again afterwards.
+func WriteAll(ctx context.Context, path string, b []byte, p Progress, phase string, write func([]byte) (int, error)) error {
+	var since time.Time
+	for {
+		k, err := write(b)
+		b = b[k:]
+		if err == nil {
+			if !since.IsZero() {
+				p.Phase(phase)
+			}
+			return nil
+		}
+		if !errors.Is(err, syscall.ENOSPC) {
+			return err
+		}
+		if k > 0 || since.IsZero() {
+			since = time.Now()
+		}
+		if sp, e := FreeSpace(path); e != nil || sp.Clearable < 1<<20 || time.Since(since) > clearWait {
+			return fmt.Errorf("the disk is full: %w", err)
+		}
+		p.Phase("waiting")
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(clearPoll):
+		}
 	}
 }
 
 const spaceMargin = 1 << 30 // never fill a disk completely
 
 func checkSpace(path string, need int64) error {
-	free, _, err := FreeSpace(path)
+	sp, err := FreeSpace(path)
 	if err != nil {
 		return err
 	}
-	if need > 0 && need+spaceMargin > free {
-		return fmt.Errorf("not enough space: needs %s, only %s free", HumanSize(need), HumanSize(free))
+	if need > 0 && need+spaceMargin > sp.Free {
+		return fmt.Errorf("not enough space: needs %s, only %s free", HumanSize(need), HumanSize(sp.Free))
 	}
 	return nil
 }

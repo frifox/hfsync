@@ -34,7 +34,14 @@ export function App() {
     const off = [Events.On("jobs", (e) => setJobs(e.data)), Events.On("changed", () => { reload(); })];
     // Notices disks being connected or removed, and other apps' downloads.
     const poll = setInterval(() => Service.State().then((s) => {
-      if (disks(s) !== online.current) reload();
+      if (disks(s) !== online.current) { reload(); return; }
+      // Free space also changes without us. What the models take up comes from
+      // reading the folders, which is left to reload.
+      setLib((l) => {
+        if (!l || (["local", "backup"] as Side[]).every((k) => Math.abs(l.state[k].free - s[k].free) < 1e7)) return l;
+        const now = (k: Side) => ({ ...l.state[k], free: s[k].free, clearable: s[k].clearable, total: s[k].total });
+        return { ...l, state: { ...l.state, local: now("local"), backup: now("backup") } } as Library;
+      });
     }), 4000);
     window.addEventListener("focus", reload);
     return () => { off.forEach((f) => f()); clearInterval(poll); window.removeEventListener("focus", reload); };
@@ -97,7 +104,7 @@ function Disk({ l, side, models }: { l: Location; side: Side; models: Cached[] }
       {l.online && <>
         <div className="map">{here.map((m) => <i key={m.id} data-model={m.id} style={{ flexGrow: m[side].size }} title={`${m.id}, ${size(m[side].size)}`} />)}</div>
         <div className="gauge"><i style={{ width: `${(1 - l.free / l.total) * 100}%` }} /></div>
-        <small className="num">{size(l.free)} free of {size(l.total)}</small>
+        <small className="num" title={l.clearable > 1e9 ? `${size(l.free - l.clearable)} is free now. macOS clears up to ${size(l.clearable)} more when it's needed, such as old Time Machine snapshots.` : undefined}>{size(l.free)} free of {size(l.total)}</small>
       </>}
     </div>
   );
@@ -113,6 +120,7 @@ function ActivityPage() {
     if (j.state === "queued") return "Waiting";
     const part = `${size(j.done)} of ${size(j.total)}`;
     if (j.state === "paused") return `Paused at ${part}`;
+    if (j.phase === "waiting") return `${part}, waiting for macOS to free up space`;
     if (j.phase === "verifying") return `${part}, checking ${j.file}`;
     const left = j.speed > 0 ? (j.total - j.done) / j.speed : 0;
     return `${part}${j.speed ? `, ${size(j.speed)}/s` : ""}${left > 5 ? `, ${duration(left)} left` : ""}`;

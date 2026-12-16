@@ -41,7 +41,7 @@ The dot beside each model shows what you have:
 **Library** lists the models you have, and how much space each takes on your Mac (**Local Cache**) and in your **Backup**.
 
 - **Back up:** click **Back up** beside a model. Tick several to do them together.
-- **Delete:** point at a model's size and click the trash icon that replaces the checkmark.
+- **Delete:** point at a model's size and click the **Delete** button that appears.
 - **See what isn't backed up yet:** at the top right, leave **Local** on and turn **Backup** off.
 
 Downloads and copies show up in **Activity**, where you can pause and resume them.

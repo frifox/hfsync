@@ -226,7 +226,7 @@ func writeAtomic(path string, data []byte) error {
 // Progress receives the number of bytes handled since the last call.
 type Progress struct {
 	Bytes func(n int64)     // transferred (negative when work is discarded)
-	Phase func(name string) // "copying", "downloading", "verifying"
+	Phase func(name string) // "copying", "downloading", "verifying", "waiting" (for space)
 	File  func(path string)
 }
 
@@ -429,7 +429,13 @@ func copyVerified(ctx context.Context, from, to string, f File, p Progress) erro
 	if srcHash == nil {
 		srcHash = newHasher(strings.Repeat("0", 64), 0)
 	}
-	if err := stream(ctx, io.MultiWriter(out, srcHash), in, p.Bytes); err != nil {
+	patient := writer(func(b []byte) (int, error) {
+		if err := WriteAll(ctx, to, b, p, "copying", out.Write); err != nil {
+			return 0, err
+		}
+		return len(b), nil
+	})
+	if err := stream(ctx, io.MultiWriter(patient, srcHash), in, p.Bytes); err != nil {
 		return err
 	}
 	if _, err := unix.FcntlInt(out.Fd(), unix.F_FULLFSYNC, 0); err != nil {
@@ -457,6 +463,10 @@ func copyVerified(ctx context.Context, from, to string, f File, p Progress) erro
 	}
 	return nil
 }
+
+type writer func([]byte) (int, error)
+
+func (w writer) Write(b []byte) (int, error) { return w(b) }
 
 func stream(ctx context.Context, w io.Writer, r io.Reader, n func(int64)) error {
 	buf := make([]byte, 4<<20)

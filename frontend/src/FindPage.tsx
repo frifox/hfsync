@@ -3,7 +3,7 @@ import { ArrowDownToLine, ArrowLeft, Check, ChevronDown, ChevronRight, ChevronUp
 import { abilities, Capabilities, choices, stripWidth, tasksFor } from "./Capabilities";
 import { Service } from "../bindings/hfsync";
 import type { Detail, Format, Result, Version } from "../bindings/hfsync/models";
-import { count, DeletableMark, destination, errorText, jobFor, placeName, SearchField, size, Transfer, useApp, versionItem, type Side } from "./ui";
+import { count, destination, errorText, jobFor, placeName, SearchField, size, Stored, Transfer, useApp, versionItem, type Side } from "./ui";
 
 const sorts = [["trendingScore", "Trending"], ["downloads", "Most downloaded"], ["likes", "Most liked"], ["lastModified", "Recently updated"]];
 
@@ -337,7 +337,7 @@ function ModelDetail({ id, back, open, close }: { id: string; back?: () => void;
       }
     }, (e) => live && setError(errorText(e)));
     return () => { live = false; };
-  }, [id, lib]); // lib changes whenever files on disk do
+  }, [id, lib?.models]); // these change whenever files on disk do
   useEffect(() => { Service.Related(id).then(setRelated, () => setRelated([])); }, [id]);
 
   const addons = d?.versions.filter((v) => v.kind === "vision") ?? [];
@@ -416,7 +416,7 @@ function Slot({ d, wanted, side }: { d: Detail; wanted: Version[]; side: Side })
   if (job) {
     return <span className="slot-cell"><Transfer key={job.id} job={job} what={`Getting ${v.label} for ${placeName[side]}`} /></span>;
   }
-  if (v[side].state === "full") return <span className="slot-cell has"><DeletableMark p={v[side]} side={side} other={v[other]} item={versionItem(d.id, v)} bytes={v.size} />{name}</span>;
+  if (v[side].state === "full") return <span className="slot-cell has"><Stored p={v[side]} side={side} other={v[other]} item={versionItem(d.id, v)} bytes={v.size}><span>{name}</span></Stored></span>;
 
   const place = lib!.state[side];
   const missing = wanted.filter((x) => x[side].state !== "full");
@@ -439,7 +439,7 @@ function Slot({ d, wanted, side }: { d: Detail; wanted: Version[]; side: Side })
     : `${v[side].state === "partial" ? "Finish downloading" : "Download"} to ${placeName[side]} (${size(need)})`;
   return (
     <span className="slot-cell" title={title}>
-      <button className="small" disabled={!place.online || tight} aria-label={`${v.label}: ${title}`} onClick={get}>{name}{resume ? <Play size={12} /> : <ArrowDownToLine size={13} />}</button>
+      <button className={place.online && tight ? "small no-space" : "small"} disabled={!place.online || tight} aria-label={`${v.label}: ${title}`} onClick={get}>{name}{resume ? <Play size={12} /> : <ArrowDownToLine size={13} />}</button>
     </span>
   );
 }

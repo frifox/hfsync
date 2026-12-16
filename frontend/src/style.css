@@ -44,6 +44,10 @@ button { display: inline-flex; align-items: center; justify-content: center; gap
 button:hover:not(:disabled) { background: var(--fill-more); }
 button:active:not(:disabled) { background: color-mix(in srgb, var(--ink) 19%, transparent); }
 button:disabled { opacity: .38; }
+/* Disabled for lack of space. The strengths of --bad give the same contrasts on
+   --raised as a plain disabled button has. */
+button.no-space:disabled { opacity: 1; color: light-dark(rgb(179 38 30 / .467), rgb(255 157 148 / .543)); background: light-dark(rgb(179 38 30 / .033), rgb(255 157 148 / .041)); }
+.slot-cell > button.no-space svg { color: light-dark(rgb(179 38 30 / .307), rgb(255 157 148 / .345)); }
 button.small { min-height: 25px; padding: 0 10px; font-size: 12px; border-radius: 6px; }
 button.primary { background: var(--ink); color: var(--sheet); }
 button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 84%, var(--sheet)); }
@@ -56,7 +60,10 @@ button.icon { min-height: 0; padding: 5px; background: none; color: var(--soft);
 button.icon:hover { color: var(--ink); background: var(--fill-more); }
 button.link { min-height: 0; padding: 0; background: none; gap: 4px; font-weight: 500; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
 button.link:hover:not(:disabled) { background: none; text-decoration-color: currentColor; }
-:focus-visible { outline: 2px solid color-mix(in srgb, var(--ink) 65%, transparent); outline-offset: 1px; }
+/* No focus borders. Reached with the keyboard, controls look as if hovered. */
+:focus { outline: none; }
+button:focus-visible:not(.primary, .solid, .good, .link, [aria-pressed=true]), summary:focus-visible, .choices label:has(:focus-visible) { background: var(--fill-more); }
+button.link:focus-visible { text-decoration-color: currentColor; }
 button:not(:disabled), select, summary, input[type=checkbox], .choices label { cursor: pointer; }
 input:not([type=checkbox]), select { min-height: 28px; min-width: 0; border: 1px solid var(--line); border-radius: 7px; padding: 0 9px; background: var(--sheet); }
 input::placeholder { color: var(--soft); opacity: 1; }
@@ -146,17 +153,17 @@ button.name > svg { flex: none; color: var(--soft); }
 .cell .num { font-weight: 520; }
 .cell .note { font-size: 12px; color: var(--warn); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Size of a version, with a bar to compare it with the others */
-/* The delete button lies over the mark and swaps with it, so nothing moves. */
-.slot { position: relative; flex: none; width: 15px; height: 15px; display: grid; place-items: center; }
-.slot button { position: absolute; inset: -5px; padding: 0; opacity: 0; }
-:is(.cell, .slot-cell):hover .slot button, .slot button:focus-visible { opacity: 1; }
-:is(.cell, .slot-cell):hover .slot .mark, .slot:has(button:focus-visible) .mark { visibility: hidden; }
-.slot button:hover { color: var(--bad); }
-/* Likewise, Cancel lies over the progress of a transfer. */
-.transfer { position: relative; flex: 1; min-width: 0; min-height: 27px; display: flex; align-items: center; gap: 6px; }
-.transfer button { position: absolute; inset: 0; opacity: 0; }
-.transfer:hover button, .transfer button:focus-visible { opacity: 1; }
-.transfer:hover > :not(button), .transfer:has(button:focus-visible) > :not(button) { visibility: hidden; }
+/* Delete lies over what is stored, and Cancel over the progress of a transfer.
+   They swap on hover, so nothing moves. */
+.swap { position: relative; flex: 1; min-width: 0; min-height: 27px; display: flex; align-items: center; gap: 6px; }
+.swap > button { position: absolute; inset: 0; opacity: 0; }
+.swap:hover > button, .swap > button:focus-visible { opacity: 1; }
+.swap:hover > :not(button), .swap:has(> button:focus-visible) > :not(button) { visibility: hidden; }
+.cell > .swap { gap: 9px; } .cell > .swap:not(:only-child) { flex: 0 1 auto; min-width: 66px; }
+/* In the panel it looks like the download button it replaces: "Local ✓". */
+.slot-cell.has > .swap { flex-direction: row-reverse; justify-content: center; border-radius: 6px; font-weight: 540; color: color-mix(in srgb, var(--good) 85%, transparent); background: color-mix(in srgb, var(--good) 9%, transparent); }
+.slot-cell.has > .swap .mark { color: inherit; }
+.slot-cell.has > .swap:hover, .slot-cell.has > .swap:has(> button:focus-visible) { background: none; }
 .mark { flex: none; color: var(--soft); } .mark.warn { color: var(--bad); }
 .bar { flex: 1; height: 6px; min-width: 60px; border-radius: 3px; background: var(--fill-more); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 3px; transition: width .4s linear; } .bar.local i { background: var(--local); } .bar.backup i { background: var(--backup); }
@@ -206,7 +213,7 @@ button.name > svg { flex: none; color: var(--soft); }
 .panel { position: absolute; inset: 8px 0 0 auto; border-radius: 11px; z-index: 3; max-width: calc(100% - 60px); background: var(--raised); box-shadow: 0 0 0 1px var(--line), -14px 0 40px var(--shadow); animation: slide .18s cubic-bezier(.2, .8, .3, 1); }
 .grip { position: absolute; inset: 0 auto 0 -5px; width: 10px; z-index: 1; cursor: col-resize; touch-action: none; }
 .grip::after { content: ""; position: absolute; left: 8px; top: calc(50% - 18px); width: 3px; height: 36px; border-radius: 2px; background: var(--fill-more); transition: background .12s; }
-.grip:is(:hover, :active, :focus-visible)::after { background: var(--soft); } .grip:focus-visible { outline: none; }
+.grip:is(:hover, :active, :focus-visible)::after { background: var(--soft); }
 .detail { overflow-y: auto; padding: 16px 20px 32px; height: 100%; }
 .detail-head { display: flex; align-items: flex-start; gap: 6px; } .detail-head > div { flex: 1; min-width: 0; } .detail-head > .icon:first-child { margin-left: -6px; }
 .detail-head :is(h2, p) { width: fit-content; } .detail-head p { color: var(--soft); }
@@ -220,10 +227,13 @@ button.name > svg { flex: none; color: var(--soft); }
 .addon select { margin-left: auto; background: var(--raised); }
 .offer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 48px; border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent); }
 .offer:last-child { border-bottom: 0; }
+/* The highlight reaches a little past the text, without moving it. */
+.offer { margin: 0 -10px; padding: 0 10px; }
+.offer:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .offer .title b { white-space: normal; overflow-wrap: anywhere; } .offer .weight { color: var(--ink); font-weight: 520; margin-right: 8px; }
 .slots { display: flex; gap: 6px; }
 .slot-cell { width: 79px; min-height: 28px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; white-space: nowrap; } .slot-cell > button { width: 100%; min-height: 27px; } .slot-cell > button svg { color: var(--soft); }
-.slot-cell.has { color: var(--soft); } .slot-cell .bar { min-width: 0; }
+.slot-cell .bar { min-width: 0; }
 .offer ul, .list { list-style: none; margin: 0; padding: 0 0 12px 22px; grid-column: 1 / -1; font-size: 12px; max-height: 240px; overflow-y: auto; }
 .offer li { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; overflow-wrap: anywhere; }
 .related { margin: 0 -10px; }
@@ -262,6 +272,6 @@ dialog::backdrop { background: light-dark(#14191c4d, #0c0f1199); }
 
 /* Dragging the window. Wails ignores inline elements, so everything that isn't
    a control in these areas must be a block or let clicks through. */
-.side, .page > header, .detail-head { --wails-draggable: drag; }
+.page > header, .detail-head { --wails-draggable: drag; }
 .detail-head :is(button, h2, p) { --wails-draggable: no-drag; } /* the name can be selected */
-:is(.side, .page > header) :is(button, input, select, label, .menu, .menu *) { --wails-draggable: no-drag; }
+.page > header :is(button, input, select, label, .menu, .menu *) { --wails-draggable: no-drag; }

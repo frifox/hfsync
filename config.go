@@ -157,7 +157,9 @@ func location(path string) Location {
 	}
 	if l.Online {
 		var err error
-		l.Free, l.Total, err = hfcache.FreeSpace(path)
+		var sp hfcache.Space
+		sp, err = hfcache.FreeSpace(path)
+		l.Free, l.Clearable, l.Total = sp.Free, sp.Clearable, sp.Total
 		l.Online = err == nil
 	}
 	return l
