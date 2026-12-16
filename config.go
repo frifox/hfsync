@@ -17,6 +17,7 @@ type config struct {
 	Local  string `json:"local,omitempty"`  // chosen local cache; "" = the standard one
 	Backup string `json:"backup,omitempty"` // chosen backup folder; "" = automatic
 	Token  string `json:"token,omitempty"`
+	Theme  string `json:"theme,omitempty"` // "light" or "dark"; "" = the system's
 }
 
 func configDir() (string, error) {

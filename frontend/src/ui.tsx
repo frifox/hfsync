@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, CircleAlert, CircleDashed, Search, X } from "lucide-react";
+import { Check, CircleAlert, CircleDashed, Pause, Search, X } from "lucide-react";
 import { Service } from "../bindings/hfsync";
 import type { Item, Job, Library, Presence, Version } from "../bindings/hfsync/models";
 
@@ -52,17 +52,25 @@ export function Bar({ value, side, label }: { value: number; side: Side; label: 
   );
 }
 
-/** Progress of a transfer, which turns into a Cancel button on hover. */
+/** Progress of a transfer. On hover it turns into Cancel, and Pause for a
+ *  download: that can go on later where it stopped, a copy can't. */
 export function Transfer({ job, what }: { job: Job; what: string }) {
   const { run } = useApp();
   const [stopping, setStopping] = useState(false);
-  const title = `Cancel the ${job.kind === "download" ? "download" : "copy"} of ${job.label || "the whole model"} and discard what's unfinished`;
+  const download = job.kind === "download";
+  const of = job.label || "the whole model";
+  // The buttons stay off until the transfer has stopped and this goes away.
+  const stop = async (p: Promise<unknown>) => { setStopping(true); if (!await run(p)) setStopping(false); };
   return (
     <span className="swap">
       <Bar value={percent(job)} side={destination(job)} label={what} />
       <small className="num">{job.state === "queued" ? "Waiting" : `${Math.floor(percent(job))}%`}</small>
-      <button className="small danger" disabled={stopping} title={title} aria-label={`Cancel: ${what}`}
-        onClick={async () => { setStopping(true); if (!await run(Service.CancelJob(job.id))) setStopping(false); }}>Cancel</button>
+      <span className="over">
+        {download && <button className="small" disabled={stopping} title={`Pause the download of ${of}, to resume later`} aria-label={`Pause: ${what}`}
+          onClick={() => stop(Service.Pause(job.id))}><Pause size={12} /><span>Pause</span></button>}
+        <button className="small danger" disabled={stopping} title={`Cancel the ${download ? "download" : "copy"} of ${of} and delete what's unfinished`} aria-label={`Cancel: ${what}`}
+          onClick={() => stop(Service.CancelJob(job.id))}><X size={13} /><span>Cancel</span></button>
+      </span>
     </span>
   );
 }
@@ -109,13 +117,13 @@ export function SearchField({ value, set, placeholder }: { value: string; set: (
   );
 }
 
-export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+export function Modal({ title, corner, children, onClose }: { title: string; corner?: ReactNode; children: ReactNode; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
   return (
     <dialog ref={ref} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }}
       onMouseDown={(e) => { if (e.target === ref.current) onClose(); }}>
-      <div className="dialog-body"><h2>{title}</h2>{children}</div>
+      <div className="dialog-body"><div className="dialog-head"><h2>{title}</h2>{corner}</div>{children}</div>
     </dialog>
   );
 }

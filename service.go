@@ -50,6 +50,7 @@ type State struct {
 	LocalAuto  bool     `json:"localAuto"`  // the standard cache folder
 	BackupAuto bool     `json:"backupAuto"` // following the app's own disk
 	Token      string   `json:"token"`      // "", "app" or "system"
+	Theme      string   `json:"theme"`      // "light", "dark" or "" for the system's
 }
 
 func NewService() (*Service, error) {
@@ -127,6 +128,7 @@ func (s *Service) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st.LocalAuto, st.BackupAuto = s.cfg.Local == "", s.cfg.Backup == ""
+	st.Theme = s.cfg.Theme
 	if s.cfg.Token != "" {
 		st.Token = "app"
 	} else if systemToken() != "" {
@@ -180,6 +182,18 @@ func (s *Service) SetFolder(backup bool, path string) error {
 	return s.cfg.save()
 }
 
+// SetTheme sets the app's look: "light", "dark", or "" to follow the system.
+func (s *Service) SetTheme(theme string) error {
+	if theme != "" && theme != "light" && theme != "dark" {
+		return fmt.Errorf("unknown theme %q", theme)
+	}
+	applyTheme(theme)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg.Theme = theme
+	return s.cfg.save()
+}
+
 // SetToken stores a Hugging Face access token for this app and returns the name
 // of its account; "" removes it. A token that Hugging Face rejects isn't stored.
 // If it can't be checked, such as offline, it is stored and the name is empty.
@@ -203,9 +217,9 @@ func (s *Service) SetToken(ctx context.Context, token string) (string, error) {
 type Presence struct {
 	State string `json:"state"` // "none", "partial", "full", "differs"; "unfinished" has no usable file yet
 	Size  int64  `json:"size"`
-	// Only set by Model:
-	Need        int64 `json:"need"`        // bytes still to transfer
-	Interrupted bool  `json:"interrupted"` // a download stopped halfway
+	// Interrupted: a download stopped halfway. Not set for versions in Library.
+	Interrupted bool  `json:"interrupted"`
+	Need        int64 `json:"need"` // bytes still to transfer; only set by Model
 }
 
 // Version is one usable version of a model, such as a quantization.
@@ -361,9 +375,10 @@ func (s *Service) Library() (*Library, error) {
 		m := Cached{ID: id, Versions: versions(files, l, b, false)}
 		m.Local = overall(m.Versions, local[id], func(v Version) Presence { return v.Local })
 		m.Backup = overall(m.Versions, backup[id], func(v Version) Presence { return v.Backup })
-		for _, r := range []*hfcache.Repo{local[id], backup[id]} {
+		for p, r := range map[*Presence]*hfcache.Repo{&m.Local: local[id], &m.Backup: backup[id]} {
 			if r != nil {
-				m.Interrupted = m.Interrupted || len(r.Unfinished) > 0
+				p.Interrupted = len(r.Unfinished) > 0
+				m.Interrupted = m.Interrupted || p.Interrupted
 				m.Busy = m.Busy || r.Busy
 			}
 		}

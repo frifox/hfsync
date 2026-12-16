@@ -42,6 +42,7 @@ func main() {
 			},
 		},
 	})
+	applyTheme(svc.cfg.Theme) // before there is a window, so that it doesn't flash
 	menu := app.NewMenu()
 	menu.AddRole(application.AppMenu)
 	menu.AddRole(application.EditMenu)

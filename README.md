@@ -44,13 +44,14 @@ The dot beside each model shows what you have:
 - **Delete:** point at a model's size and click the **Delete** button that appears.
 - **See what isn't backed up yet:** at the top right, leave **Local** on and turn **Backup** off.
 
-Downloads and copies show up in **Activity**, where you can pause and resume them.
+Point at a progress bar to pause or cancel a download. **Activity** lists all downloads and copies, where you can also resume them.
 
 ## Good to know
 - **Works with your other apps:** HFSync uses the standard Hugging Face folder, so models you download appear in other apps that use it, and models those apps downloaded appear in HFSync. Apps that keep models in a folder of their own don't share them.
 - **Use models straight from the backup disk:** **Settings → Backup** has a line to copy for starting other apps with the backup as their model folder.
 - **Deleting is safe for your other models:** some models share files. HFSync keeps any file another model still needs.
 - **Backups are checked:** each copy is read back from the disk to make sure it isn't damaged.
+- **Light or dark:** HFSync follows your Mac. To pick one yourself, use the switch at the top right of **Settings**.
 - **Private models, and models that need approval:** add your Hugging Face token in **Settings**. If a model has a lock, ask for access on its Hugging Face page first.
 
 ## Building from source

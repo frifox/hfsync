@@ -21,6 +21,7 @@
   font: 440 13px/1.4 "Archivo Variable", -apple-system, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
+:root[data-theme=light] { color-scheme: light; } :root[data-theme=dark] { color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--ground); color: var(--ink); cursor: default; user-select: none; -webkit-user-select: none; overflow: hidden; }
 .app { display: grid; grid-template-columns: 212px minmax(0, 1fr); height: 100vh; }
@@ -156,9 +157,11 @@ button.name > svg { flex: none; color: var(--soft); }
 /* Delete lies over what is stored, and Cancel over the progress of a transfer.
    They swap on hover, so nothing moves. */
 .swap { position: relative; flex: 1; min-width: 0; min-height: 27px; display: flex; align-items: center; gap: 6px; }
-.swap > button { position: absolute; inset: 0; opacity: 0; }
-.swap:hover > button, .swap > button:focus-visible { opacity: 1; }
-.swap:hover > :not(button), .swap:has(> button:focus-visible) > :not(button) { visibility: hidden; }
+.swap > :is(button, .over) { position: absolute; inset: 0; opacity: 0; }
+.swap:hover > :is(button, .over), .swap > button:focus-visible, .swap > .over:has(:focus-visible) { opacity: 1; }
+.swap:hover > :not(button, .over), .swap:has(:focus-visible) > :not(button, .over) { visibility: hidden; }
+.over { display: flex; gap: 4px; } .over button { flex: 1; min-width: 0; min-height: 27px; padding: 0 4px; gap: 5px; }
+.slot-cell .over button:not(:only-child) span { display: none; } /* too narrow for both words */
 .cell > .swap { gap: 9px; } .cell > .swap:not(:only-child) { flex: 0 1 auto; min-width: 66px; }
 /* In the panel it looks like the download button it replaces: "Local ✓". */
 .slot-cell.has > .swap { flex-direction: row-reverse; justify-content: center; border-radius: 6px; font-weight: 540; color: color-mix(in srgb, var(--good) 85%, transparent); background: color-mix(in srgb, var(--good) 9%, transparent); }
@@ -256,6 +259,7 @@ button.name > svg { flex: none; color: var(--soft); }
 dialog { border: 0; border-radius: 14px; background: var(--raised); color: var(--ink); padding: 0; width: min(500px, 90vw); max-height: 88vh; box-shadow: 0 0 0 1px var(--line), 0 24px 70px #0007; animation: appear .12s ease-out; }
 dialog::backdrop { background: light-dark(#14191c4d, #0c0f1199); }
 .dialog-body { padding: 22px 24px; } .dialog-body > p { margin-top: 8px; }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .themes button { padding: 0 9px; }
 .list { padding: 8px 0 0; max-height: 140px; }
 .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; } .buttons.left { justify-content: flex-start; margin-top: 9px; } .buttons input { flex: 1; }
 .card { border-radius: 10px; background: var(--fill); padding: 13px 15px 15px; margin-top: 12px; }

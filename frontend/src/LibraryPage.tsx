@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, ChevronUp, FolderOpen, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, FolderOpen, Play, Search } from "lucide-react";
 import { Service } from "../bindings/hfsync";
 import { DetailPanel } from "./FindPage";
 import type { Cached, Item, Presence } from "../bindings/hfsync/models";
@@ -13,7 +13,7 @@ const safe = (p: Presence) => p.state === "full" || p.state === "differs";
 function Cell({ model, item, side, here, there, total }: {
   model: string; item: Item; side: Side; here: Presence; there: Presence; total: number;
 }) {
-  const { jobs, lib, copy } = useApp();
+  const { jobs, lib, copy, run } = useApp();
   const toBackup = side === "backup";
   const job = jobFor(jobs, model, item.label, side);
   if (job) {
@@ -34,9 +34,10 @@ function Cell({ model, item, side, here, there, total }: {
         <Stored p={here} side={side} other={there} item={item} bytes={Math.min(total, here.size)}>
           <span className="num">{size(here.size)}</span>
           {here.state === "differs" && <span className="note">Different version</span>}
-          {(here.state === "partial" || here.state === "unfinished") && !canCopy && <span className="note">Incomplete</span>}
+          {(here.state === "partial" || here.state === "unfinished") && !canCopy && !here.interrupted && <span className="note">Incomplete</span>}
         </Stored>
       )}
+      {here.interrupted && !canCopy && <button className="small" title="Resume the interrupted download" onClick={() => run(Service.ResumeInterrupted(model))}><Play size={12} />Resume</button>}
       {canCopy && <button className="small good" onClick={() => copy([item], toBackup)}>{verb}</button>}
     </div>
   );

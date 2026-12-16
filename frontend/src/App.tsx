@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, ArrowRight, Copy, HardDrive, Library as LibraryIcon, PanelLeftClose, PanelLeftOpen, Pause, Play, Search, Settings as Gear, X } from "lucide-react";
+import { Activity, ArrowRight, Copy, HardDrive, Library as LibraryIcon, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Pause, Play, Search, Settings as Gear, Sun, X } from "lucide-react";
 import { Clipboard, Events } from "@wailsio/runtime";
 import { Service } from "../bindings/hfsync";
 import type { Cached, Item, Job, Library, Location, State } from "../bindings/hfsync/models";
@@ -25,6 +25,7 @@ export function App() {
 
   const reload = useCallback(() => Service.Library().then((l) => {
     online.current = disks(l!.state);
+    showTheme(l!.state.theme);
     setLib(l);
   }, (e) => setError(errorText(e))), []);
 
@@ -206,6 +207,20 @@ function FolderField({ backup, path, auto, reset, act }: {
   );
 }
 
+const themes = [["", "System", Monitor], ["light", "Light", Sun], ["dark", "Dark", Moon]] as const;
+const showTheme = (theme: string) => { document.documentElement.dataset.theme = theme; };
+
+function ThemeSwitch({ theme, act }: { theme: string; act: (p: Promise<unknown>) => Promise<void> }) {
+  return (
+    <div className="toggles themes" role="group" aria-label="Theme">
+      {themes.map(([value, label, Icon]) => (
+        <button key={label} aria-pressed={theme === value} aria-label={label} title={value ? label : "Same as the system"}
+          onClick={() => { showTheme(value); act(Service.SetTheme(value)); }}><Icon size={14} /></button>
+      ))}
+    </div>
+  );
+}
+
 function SettingsDialog({ lib, reload, close }: { lib: Library; reload: () => void; close: () => void }) {
   const { state } = lib;
   const [token, setToken] = useState("");
@@ -229,7 +244,7 @@ function SettingsDialog({ lib, reload, close }: { lib: Library; reload: () => vo
   const act = (p: Promise<unknown>) => p.then(() => { setProblem(""); reload(); }, (e) => setProblem(errorText(e)));
   const line = `export HF_HOME=${/[^\w/.-]/.test(state.backup.path) ? `"${state.backup.path}"` : state.backup.path}`;
   return (
-    <Modal title="Settings" onClose={close}>
+    <Modal title="Settings" onClose={close} corner={<ThemeSwitch theme={state.theme} act={act} />}>
       {problem && <p className="error" role="alert">{problem}</p>}
       <section className="card">
         <h3>Local Cache</h3>
