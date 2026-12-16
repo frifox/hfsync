@@ -24,7 +24,7 @@ import "C"
 
 import "unsafe"
 
-func macOSAvailable(path string) int64 {
+func systemAvailable(path string) int64 {
 	p := C.CString(path)
 	defer C.free(unsafe.Pointer(p))
 	return int64(C.available(p, C.long(len(path))))

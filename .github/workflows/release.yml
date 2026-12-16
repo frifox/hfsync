@@ -1,15 +1,16 @@
-# Builds HFSync.app, signs it with the Developer ID certificate, notarizes and
-# staples it, and publishes it as a GitHub release: HFSync-arm64.zip, with
-# HFSync.app inside: the same name in every release, so
-# releases/latest/download/HFSync-arm64.zip is always the newest; and
-# checksums.txt, its SHA-256.
+# Builds HFSync for macOS and Linux, each for arm64 and amd64, and publishes all
+# four as one GitHub release: HFSync-macos-ARCH.zip, with HFSync.app signed with
+# the Developer ID certificate, notarized and stapled; HFSync-linux-ARCH.tar.gz;
+# and checksums.txt, their SHA-256. The names are the same in every release, so
+# releases/latest/download/HFSync-macos-arm64.zip is always the newest. Nothing
+# is published unless all of them build.
 #
 # Release with a tag named after the day (YYYY-MM-DD, or YYYY-MM-DD.2 for a
 # second one that day):
 #   git tag 2026-12-15 && git push origin 2026-12-15
 # or run it from the Actions tab (Run workflow): it tags the commit with the
 # date given, or today's (UTC). With "Publish" unticked it does everything but
-# publish, and keeps the zip with the run for a few days.
+# publish, and keeps the files with the run for a few days.
 #
 # Repository secrets (the same as frifox/live-translate):
 # MACOS_CERT_P12_BASE64, MACOS_CERT_PASSWORD (the Developer ID Application
@@ -31,30 +32,39 @@ on:
         default: true
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
-  release:
-    runs-on: macos-26 # Apple silicon
-    timeout-minutes: 150
+  tag:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-
       - name: Release tag
+        id: tag
         env:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then tag="$GITHUB_REF_NAME"; else tag="${INPUT_TAG:-$(date -u +%F)}"; fi
-          if [[ ! "$tag" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})(\.[0-9]+)?$ ]] || ! date -j -f %F "${BASH_REMATCH[1]}" >/dev/null 2>&1; then
+          if [[ ! "$tag" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})(\.[0-9]+)?$ ]] || ! date -d "${BASH_REMATCH[1]}" >/dev/null 2>&1; then
             echo "::error::release tag must be a date, YYYY-MM-DD or YYYY-MM-DD.N (got '$tag')"; exit 1
           fi
-          echo "TAG=$tag" >> "$GITHUB_ENV"
-          echo "VERSION=${tag//-/.}" >> "$GITHUB_ENV"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag//-/.}" >> "$GITHUB_OUTPUT"
 
+  macos:
+    needs: tag
+    runs-on: macos-26 # Apple silicon; builds for Intel too
+    timeout-minutes: 270
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -96,36 +106,93 @@ jobs:
         run: |
           export NOTARY_KEY="$RUNNER_TEMP/notary.p8"
           echo "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$NOTARY_KEY"
-          ./build.sh release "$RUNNER_TEMP/release"
+          for arch in arm64 amd64; do ARCH=$arch ./build.sh release "$RUNNER_TEMP/release"; done
           rm "$NOTARY_KEY"
-          cd "$RUNNER_TEMP/release"
-          shasum -a 256 HFSync-arm64.zip > checksums.txt
-          ls -la; cat checksums.txt
 
-      - name: Keep the test build
-        if: github.event_name == 'workflow_dispatch' && !inputs.publish
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
-          name: HFSync-test
-          path: |
-            ${{ runner.temp }}/release/HFSync-arm64.zip
-            ${{ runner.temp }}/release/checksums.txt
+          name: HFSync-macos
+          path: ${{ runner.temp }}/release/HFSync-macos-*.zip
+          if-no-files-found: error
           retention-days: 3
-
-      - name: Publish the release
-        if: github.event_name == 'push' || inputs.publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          files=("$RUNNER_TEMP/release/HFSync-arm64.zip" "$RUNNER_TEMP/release/checksums.txt")
-          min_macos="$(plutil -extract LSMinimumSystemVersion raw "$RUNNER_TEMP/release/HFSync.app/Contents/Info.plist")"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${files[@]}" --clobber
-          else
-            gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --title "HFSync $TAG" \
-              --notes "HFSync for Apple silicon Macs (macOS $min_macos or later), signed and notarized. Unzip and move **HFSync.app** to Applications."
-          fi
 
       - name: Remove the signing keychain
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+
+  linux:
+    needs: tag
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-22.04 }
+          - { arch: arm64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }} # an old one, as it won't run on older systems than this
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Install the libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Test
+        run: |
+          mkdir -p frontend/dist && touch frontend/dist/index.html # embedded in the app
+          go test -tags gtk3 ./...
+
+      - name: Build
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: ./build.sh release "$RUNNER_TEMP/release"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: HFSync-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/release/HFSync-linux-*.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: [tag, macos, linux]
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.tag.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Publish the release
+        working-directory: release
+        run: |
+          files=(HFSync-{macos,linux}-{arm64,amd64}.*)
+          ls -la "${files[@]}" # fails if one is missing
+          sha256sum "${files[@]}" | tee checksums.txt
+          cat > ../notes.md <<'EOF_NOTES'
+          | Computer | Download |
+          |---|---|
+          | Mac with Apple silicon (M1 or newer) | `HFSync-macos-arm64.zip` |
+          | Mac with an Intel processor | `HFSync-macos-amd64.zip` |
+          | Linux, Intel or AMD processor | `HFSync-linux-amd64.tar.gz` |
+          | Linux, ARM processor | `HFSync-linux-arm64.tar.gz` |
+
+          **Mac:** needs macOS 14 or later. Signed and notarized. Unzip and move **HFSync.app** to Applications.
+
+          **Linux:** made for Ubuntu 22.04, Debian 12 and newer systems. Needs WebKitGTK 4.1 (`sudo apt install libwebkit2gtk-4.1-0`). Unpack and run **HFSync**.
+          EOF_NOTES
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" checksums.txt --clobber
+          else
+            gh release create "$TAG" "${files[@]}" checksums.txt --target "$GITHUB_SHA" --title "HFSync $TAG" --notes-file ../notes.md
+          fi

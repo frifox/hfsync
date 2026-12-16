@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
@@ -133,8 +131,8 @@ type queue struct {
 	jobs   []*job
 	next   int
 	busy   map[bool]bool // keyed by "is a download"
-	awake  *exec.Cmd
-	onDone func() // called without the lock after a job changed the disk
+	awake  func()        // lets the computer sleep again
+	onDone func()        // called without the lock after a job changed the disk
 	// retries tells how often a download that failed with err may start again by
 	// itself; negative means without end. May be nil.
 	retries func(err error) int
@@ -220,7 +218,7 @@ func (q *queue) add(j *job) {
 	q.pump()
 }
 
-// pump starts whatever may start and keeps the Mac awake meanwhile.
+// pump starts whatever may start and keeps the computer awake meanwhile.
 func (q *queue) pump() {
 	q.mu.Lock()
 	for _, j := range q.jobs {
@@ -238,13 +236,9 @@ func (q *queue) pump() {
 	}
 	waiting := slices.ContainsFunc(q.jobs, func(j *job) bool { return j.State == "queued" && j.RetryAt > 0 })
 	if busy := q.busy[true] || q.busy[false] || waiting; busy && q.awake == nil {
-		cmd := exec.Command("/usr/bin/caffeinate", "-i", "-w", strconv.Itoa(pid))
-		if cmd.Start() == nil {
-			q.awake = cmd
-		}
+		q.awake = keepAwake()
 	} else if !busy && q.awake != nil {
-		q.awake.Process.Kill()
-		go q.awake.Wait()
+		q.awake()
 		q.awake = nil
 	}
 	q.mu.Unlock()

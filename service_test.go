@@ -31,13 +31,7 @@ func TestVersionsPresence(t *testing.T) {
 }
 
 func TestVolumeGuards(t *testing.T) {
-	if v := volumeOf("/Volumes/Models/apps/HFSync.app/Contents/MacOS/HFSync"); v != "/Volumes/Models" {
-		t.Error(v)
-	}
-	if v := volumeOf("/Applications/HFSync.app"); v != "" {
-		t.Error(v)
-	}
-	if mounted("/Volumes/No Such Disk/models") {
+	if mounted("/Volumes/No Such Disk/models", "/Volumes/No Such Disk") {
 		t.Error("an absent disk counts as mounted")
 	}
 	home := t.TempDir()

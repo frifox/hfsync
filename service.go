@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -116,11 +115,21 @@ func (s *Service) localPath() string {
 	return s.standard
 }
 
-// localRoot is this Mac's cache, if it can be used right now: it may have been
+// mounted reports whether the disk of a chosen folder is connected.
+func (s *Service) mounted(path string) bool {
+	s.mu.Lock()
+	disk := s.cfg.Disks[path]
+	s.mu.Unlock()
+	return mounted(path, disk)
+}
+
+func (s *Service) location(path string) Location { return location(path, s.mounted(path)) }
+
+// localRoot is this computer's cache, if it can be used right now: it may have been
 // moved to a disk that isn't connected.
 func (s *Service) localRoot() (hfcache.Root, error) {
 	p := s.localPath()
-	if !mounted(p) {
+	if !s.mounted(p) {
 		return hfcache.Root{}, fmt.Errorf("the disk for the local cache %s is not connected", p)
 	}
 	return hfcache.Root{Path: p}, nil
@@ -132,7 +141,7 @@ func (s *Service) backupRoot() (hfcache.Root, error) {
 	if p == "" {
 		return hfcache.Root{}, errors.New("choose a backup location in Settings first")
 	}
-	if !mounted(p) {
+	if !s.mounted(p) {
 		return hfcache.Root{}, fmt.Errorf("the disk for %s is not connected", p)
 	}
 	if sameDir(p, s.localPath()) {
@@ -143,7 +152,7 @@ func (s *Service) backupRoot() (hfcache.Root, error) {
 
 // State returns settings and disk status.
 func (s *Service) State() State {
-	st := State{Local: location(s.localPath()), Backup: location(s.backupPath())}
+	st := State{Local: s.location(s.localPath()), Backup: s.location(s.backupPath())}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st.LocalAuto, st.BackupAuto = s.cfg.Local == "", s.cfg.Backup == ""
@@ -164,7 +173,7 @@ func (s *Service) ChooseFolder(backup bool) (string, error) {
 		title, start = "Backup", s.backupPath()
 	}
 	if _, err := os.Stat(start); start == "" || err != nil {
-		start = "/Volumes"
+		start = volumes()
 	}
 	return application.Get().Dialog.OpenFile().
 		CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(true).ShowHiddenFiles(true).
@@ -198,6 +207,18 @@ func (s *Service) SetFolder(backup bool, path string) error {
 	} else {
 		s.cfg.Local = path
 	}
+	disks := map[string]string{}
+	for _, p := range []string{s.cfg.Local, s.cfg.Backup} {
+		if p == path && p != "" {
+			disks[p] = diskOf(p)
+		} else if d := s.cfg.Disks[p]; d != "" { // may not be connected now
+			disks[p] = d
+		}
+		if disks[p] == "" {
+			delete(disks, p)
+		}
+	}
+	s.cfg.Disks = disks
 	return s.cfg.save()
 }
 
@@ -686,7 +707,7 @@ func (s *Service) Download(ctx context.Context, id, commit, label string, paths 
 		files: files,
 		paths: sorted(paths),
 		run: func(ctx context.Context, p hfcache.Progress) error {
-			if !mounted(root.Path) {
+			if !s.mounted(root.Path) {
 				return errors.New("the disk is not connected")
 			}
 			return root.Download(ctx, id, commit, wants, all, fetch, p)
@@ -903,7 +924,7 @@ func (s *Service) Copy(items []Item, toBackup bool) error {
 			files: files,
 			paths: present,
 			run: func(ctx context.Context, p hfcache.Progress) error {
-				if !mounted(src.Path) || !mounted(dst.Path) {
+				if !s.mounted(src.Path) || !s.mounted(dst.Path) {
 					return errors.New("the disk is not connected")
 				}
 				return hfcache.Copy(ctx, src, dst, id, present, p)
@@ -983,7 +1004,7 @@ func (s *Service) Resume(id int)    { s.jobs.resume(id) }
 func (s *Service) CancelJob(id int) { s.jobs.cancelJob(id) }
 func (s *Service) ClearFinished()   { s.jobs.clearFinished() }
 
-// Reveal shows a model's folder in Finder.
+// Reveal shows a model's folder in Finder or the file manager.
 func (s *Service) Reveal(id string, inBackup bool) error {
 	if err := hfcache.ValidID(id); err != nil {
 		return err
@@ -992,7 +1013,7 @@ func (s *Service) Reveal(id string, inBackup bool) error {
 	if err != nil {
 		return err
 	}
-	return exec.Command("/usr/bin/open", "-R", root.RepoDir(id)).Run()
+	return reveal(root.RepoDir(id))
 }
 
 // OpenPage opens a model's page on huggingface.co.
@@ -1000,7 +1021,7 @@ func (s *Service) OpenPage(id string) error {
 	if err := hfcache.ValidID(id); err != nil {
 		return err
 	}
-	return exec.Command("/usr/bin/open", "https://huggingface.co/"+id).Run()
+	return openURL("https://huggingface.co/" + id)
 }
 
 // confirmQuit asks before quitting interrupts transfers.

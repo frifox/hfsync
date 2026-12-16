@@ -83,7 +83,7 @@ type Space struct {
 	Total     int64
 }
 
-var available = macOSAvailable // replaced in tests
+var available = systemAvailable // replaced in tests
 
 // FreeSpace describes the volume holding path, which need not exist yet.
 func FreeSpace(path string) (Space, error) {
@@ -141,7 +141,7 @@ func WriteAll(ctx context.Context, path string, b []byte, p Progress, phase stri
 	}
 }
 
-const spaceMargin = 1 << 30 // never fill a disk completely
+const spaceMargin = 1e9 // never fill a disk completely
 
 func checkSpace(path string, need int64) error {
 	sp, err := FreeSpace(path)
@@ -149,10 +149,27 @@ func checkSpace(path string, need int64) error {
 		return err
 	}
 	if need > 0 && need+spaceMargin > sp.Free {
-		return fmt.Errorf("not enough space: needs %s, only %s free", HumanSize(need), HumanSize(sp.Free))
+		return fmt.Errorf("not enough space: needs %s plus %s to spare, but only %s is free", HumanSize(need), HumanSize(spaceMargin), HumanSize(sp.Free))
 	}
 	return nil
 }
+
+// checkLinks makes sure that the disk can hold a cache, whose files are links
+// to their content. On Linux, exFAT and FAT disks can't. The folder must exist.
+func checkLinks(folder string) error {
+	name := filepath.Join(folder, "."+randHex()+".link")
+	err := os.Symlink("x", name)
+	if err == nil {
+		return os.Remove(name)
+	}
+	if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.ENOTSUP) {
+		return errors.New("this disk's format doesn't support links between files, which models need on Linux (exFAT and FAT don't). Use a disk formatted as ext4, Btrfs or NTFS")
+	}
+	return err
+}
+
+// CheckFolder reports why a folder can't hold a cache, if so.
+func CheckFolder(folder string) error { return checkLinks(folder) }
 
 // HumanSize formats bytes the way Finder does (decimal units).
 func HumanSize(n int64) string {

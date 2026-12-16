@@ -418,7 +418,7 @@ function Slot({ d, wanted, side }: { d: Detail; wanted: Version[]; side: Side })
   const place = lib!.state[side];
   const missing = wanted.filter((x) => x[side].state !== "full");
   const need = missing.reduce((n, x) => n + x[side].need, 0);
-  const tight = need > 0 && need + 2 ** 30 > place.free; // same margin as the backend
+  const tight = need > 0 && need + 1e9 > place.free; // same margin as the backend
   // What the other location has is copied from there rather than downloaded.
   const near = missing.filter((x) => x[other].state === "full" && lib!.state[other].online);
   const far = missing.filter((x) => !near.includes(x));

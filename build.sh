@@ -1,9 +1,13 @@
 #!/bin/bash
-# Builds and signs HFSync.app.
-#   ./build.sh [app DIR]    signed app, for this Mac, in DIR (dist if not given)
-#   ./build.sh release DIR  signed and notarized app, and HFSync-arm64.zip with it, in DIR
+# Builds HFSync, on a Mac or on Linux for the same system.
+#   ./build.sh [app DIR]    the app, in DIR (dist if not given): HFSync.app, signed; on Linux, HFSync
+#   ./build.sh release DIR  the download, in DIR: HFSync-macos-ARCH.zip, with the
+#                           app signed and notarized; on Linux, HFSync-linux-ARCH.tar.gz
 #   ./build.sh server DIR   browser-testable build (Wails server mode) in DIR
-# A release needs NOTARY_PROFILE (a notarytool keychain profile), or an App Store
+# ARCH is arm64 or amd64; this computer's if not given. A Mac builds both, Linux
+# only its own. Linux needs libgtk-3-dev and libwebkit2gtk-4.1-dev:
+# with GTK 4, WebKit insists on a sandbox that Ubuntu 24.04 only allows some apps.
+# A release on a Mac needs NOTARY_PROFILE (a notarytool keychain profile), or an App Store
 # Connect API key: NOTARY_KEY (the .p8 file), NOTARY_KEY_ID and NOTARY_ISSUER_ID.
 # VERSION, if set, is the app's version.
 # Work happens in a temporary copy: exFAT disks are slow with many small files
@@ -11,7 +15,13 @@
 set -euo pipefail
 export COPYFILE_DISABLE=1
 SRC=$(cd "$(dirname "$0")" && pwd)
-WORK="$HOME/Library/Caches/HFSync-build"
+OS=$(uname -s)
+if [ "$OS" = Darwin ]; then
+  WORK="$HOME/Library/Caches/HFSync-build"
+else
+  WORK="${XDG_CACHE_HOME:-$HOME/.cache}/hfsync-build"
+  export GOFLAGS=-tags=gtk3 # also for the Wails tool
+fi
 WAILS=github.com/wailsapp/wails/v3@v3.1.0
 IDENTITY=${IDENTITY:-"Developer ID Application"}
 
@@ -21,9 +31,11 @@ case "$MODE" in
   release|server) DIR=${2:?target folder} ;;
   *) echo "usage: $0 [app DIR | release DIR | server DIR]" >&2; exit 2 ;;
 esac
+ARCH=${ARCH:-$(go env GOHOSTARCH)}
+case "$ARCH" in arm64|amd64) ;; *) echo "ARCH must be arm64 or amd64" >&2; exit 2 ;; esac
 mkdir -p "$DIR"
 DIR=$(cd "$DIR" && pwd)
-if [ "$MODE" = release ]; then
+if [ "$MODE" = release ] && [ "$OS" = Darwin ]; then
   if [ -n "${NOTARY_KEY:-}" ]; then
     NOTARY=(--key "$NOTARY_KEY" --key-id "${NOTARY_KEY_ID:?}" --issuer "${NOTARY_ISSUER_ID:?}")
   else
@@ -39,9 +51,30 @@ mkdir -p frontend/dist && touch frontend/dist/index.html
 "$WORK/bin/wails3" generate bindings -ts -clean -d frontend/bindings
 (cd frontend && npm install --no-audit --no-fund --loglevel=error && npm run build)
 
+export CGO_ENABLED=1 GOARCH=$ARCH
+if [ "$OS" = Linux ]; then
+  if [ "$MODE" = server ]; then
+    go build -tags production,server -o "$DIR/hfsync-server" .
+    exit
+  fi
+  OUT="$WORK/HFSync"
+  rm -rf "$OUT"
+  mkdir "$OUT"
+  go build -tags production,gtk3 -trimpath -buildvcs=false -ldflags "-s -w" -o "$OUT/HFSync" .
+  if [ "$MODE" = release ]; then
+    cp LICENSE "$OUT/"
+    tar -C "$WORK" --owner=0 --group=0 -czf "$DIR/HFSync-linux-$ARCH.tar.gz" HFSync
+    echo "Built $DIR/HFSync-linux-$ARCH.tar.gz"
+  else
+    cp "$OUT/HFSync" "$DIR/HFSync"
+    echo "Built $DIR/HFSync"
+  fi
+  exit
+fi
+
 # The oldest macOS it runs on. Go's linker sets one of its own unless told twice.
 MIN=$(plutil -extract LSMinimumSystemVersion raw build/darwin/Info.plist)
-export MACOSX_DEPLOYMENT_TARGET=$MIN CGO_ENABLED=1 CGO_CFLAGS=-mmacosx-version-min=$MIN CGO_LDFLAGS=-mmacosx-version-min=$MIN
+export MACOSX_DEPLOYMENT_TARGET=$MIN CGO_CFLAGS=-mmacosx-version-min=$MIN CGO_LDFLAGS=-mmacosx-version-min=$MIN
 LDFLAGS="-extldflags=-mmacosx-version-min=$MIN"
 if [ "$MODE" = server ]; then
   go build -tags production,server -ldflags "$LDFLAGS" -o "$DIR/hfsync-server" .
@@ -75,8 +108,10 @@ if [ "$MODE" = release ]; then
   xcrun stapler staple -q "$APP"
   xcrun stapler validate -q "$APP"
   spctl --assess --type execute "$APP"
-  rm -f "$DIR/HFSync-arm64.zip"
-  ditto -c -k --keepParent "$APP" "$DIR/HFSync-arm64.zip"
+  rm -f "$DIR/HFSync-macos-$ARCH.zip"
+  ditto -c -k --keepParent "$APP" "$DIR/HFSync-macos-$ARCH.zip"
+  echo "Built $DIR/HFSync-macos-$ARCH.zip"
+  exit
 fi
 
 OUT="$DIR/HFSync.app"

@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"hfsync/internal/hfcache"
 )
@@ -23,6 +22,8 @@ type config struct {
 	// Retries is how often a failed download starts again by itself; -1 = until
 	// it works.
 	Retries int `json:"retries,omitempty"`
+	// Disks holds the mount points of the chosen folders' disks: see diskOf.
+	Disks map[string]string `json:"disks,omitempty"`
 }
 
 func configDir() (string, error) {
@@ -78,15 +79,6 @@ func standardCache() (string, error) {
 	return filepath.Join(home, ".cache", "huggingface"), err
 }
 
-// volumeOf returns "/Volumes/X" for paths on an external volume.
-func volumeOf(path string) string {
-	parts := strings.Split(filepath.Clean(path), "/")
-	if len(parts) >= 3 && parts[1] == "Volumes" {
-		return "/Volumes/" + parts[2]
-	}
-	return ""
-}
-
 // appVolume is the external volume the app was started from, if any.
 func appVolume() string {
 	exe, err := os.Executable()
@@ -99,15 +91,14 @@ func appVolume() string {
 	return volumeOf(exe)
 }
 
-// mounted guards against writing into a leftover /Volumes folder on the
-// startup disk while the real disk is unplugged.
-func mounted(path string) bool {
-	v := volumeOf(path)
-	if v == "" {
-		return true
+// mounted guards against writing into a leftover folder on the startup disk
+// while the real disk is unplugged. disk is the mount point remembered for the
+// path, if any.
+func mounted(path, disk string) bool {
+	if disk == "" {
+		disk = volumeOf(path)
 	}
-	var a, b syscall.Stat_t
-	return syscall.Stat(v, &a) == nil && syscall.Stat("/Volumes", &b) == nil && a.Dev != b.Dev
+	return disk == "" || isMount(disk)
 }
 
 // cleanFolder validates a folder entered as a model location. other is the
@@ -128,7 +119,7 @@ func cleanFolder(path, other string) (string, error) {
 	if filepath.Base(path) == "hub" {
 		path = filepath.Dir(path) // the HF_HOME folder is wanted, not its hub/
 	}
-	if !mounted(path) {
+	if !mounted(path, "") {
 		return "", fmt.Errorf("the disk for %s is not connected", path)
 	}
 	if other != "" && sameDir(path, other) {
@@ -144,7 +135,7 @@ func cleanFolder(path, other string) (string, error) {
 	if !st.IsDir() {
 		return "", fmt.Errorf("%s is not a folder", path)
 	}
-	return path, nil
+	return path, hfcache.CheckFolder(path)
 }
 
 func sameDir(a, b string) bool {
@@ -156,8 +147,8 @@ func sameDir(a, b string) bool {
 	return filepath.Clean(a) == filepath.Clean(b)
 }
 
-func location(path string) Location {
-	l := Location{Path: path, Online: path != "" && mounted(path)}
+func location(path string, online bool) Location {
+	l := Location{Path: path, Online: path != "" && online}
 	if path == "" {
 		return l
 	}

@@ -1,10 +1,11 @@
-// HFSync downloads Hugging Face models to this Mac and keeps copies on another disk.
+// HFSync downloads Hugging Face models to this computer and keeps copies on another disk.
 package main
 
 import (
 	"embed"
 	"io/fs"
 	"log"
+	"runtime"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -43,11 +44,13 @@ func main() {
 		},
 	})
 	applyTheme(svc.cfg.Theme) // before there is a window, so that it doesn't flash
-	menu := app.NewMenu()
-	menu.AddRole(application.AppMenu)
-	menu.AddRole(application.EditMenu)
-	menu.AddRole(application.WindowMenu)
-	app.Menu.Set(menu)
+	if runtime.GOOS == "darwin" {
+		menu := app.NewMenu()
+		menu.AddRole(application.AppMenu)
+		menu.AddRole(application.EditMenu)
+		menu.AddRole(application.WindowMenu)
+		app.Menu.Set(menu)
+	}
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "HFSync", Width: 1120, Height: 740, MinWidth: 940, MinHeight: 520, URL: "/",
 		Mac: application.MacWindow{

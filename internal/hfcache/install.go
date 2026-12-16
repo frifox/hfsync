@@ -261,7 +261,7 @@ func (r Root) Download(ctx context.Context, id, commit string, wants []Want, all
 	if err := ValidID(id); err != nil {
 		return err
 	}
-	if err := checkSpace(r.Hub(), r.Need(id, commit, wants)); err != nil {
+	if err := r.ready(r.Need(id, commit, wants)); err != nil {
 		return err
 	}
 	for _, w := range wants {
@@ -282,6 +282,18 @@ func (r Root) Download(ctx context.Context, id, commit string, wants []Want, all
 		}
 	}
 	return r.finish(id, commit, all)
+}
+
+// ready checks, before anything is transferred, that the result will fit and
+// can be stored.
+func (r Root) ready(need int64) error {
+	if err := checkSpace(r.Hub(), need); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(r.Hub(), 0o755); err != nil {
+		return err
+	}
+	return checkLinks(r.Hub())
 }
 
 func allocated(path string) int64 {
@@ -318,7 +330,7 @@ func Copy(ctx context.Context, src, dst Root, id string, paths []string, p Progr
 		}
 		need += sumSize(dst.Missing(id, f.Commit, wants[i:i+1]))
 	}
-	if err := checkSpace(dst.Hub(), need); err != nil {
+	if err := dst.ready(need); err != nil {
 		return err
 	}
 	for i, f := range files {
@@ -445,7 +457,7 @@ func copyVerified(ctx context.Context, from, to string, f File, p Progress) erro
 	}
 	defer out.Close()
 	// Bypass the page cache so that verifying reads the disk, not memory.
-	unix.FcntlInt(out.Fd(), unix.F_NOCACHE, 1)
+	uncached(out)
 
 	srcHash := newHasher(f.ETag, f.Size)
 	if srcHash == nil {
@@ -460,10 +472,8 @@ func copyVerified(ctx context.Context, from, to string, f File, p Progress) erro
 	if err := stream(ctx, io.MultiWriter(patient, srcHash), in, p.Bytes); err != nil {
 		return err
 	}
-	if _, err := unix.FcntlInt(out.Fd(), unix.F_FULLFSYNC, 0); err != nil {
-		if err := out.Sync(); err != nil {
-			return err
-		}
+	if err := flush(out); err != nil {
+		return err
 	}
 	want := sum(srcHash)
 	if newHasher(f.ETag, f.Size) != nil && want != f.ETag {
