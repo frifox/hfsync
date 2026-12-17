@@ -48,8 +48,8 @@ The dot beside each model shows what you have:
 ### Back up and delete
 **Library** lists the models you have, and how much space each takes on your computer (**Local Cache**) and in your **Backup**.
 
-- **Back up:** click **Back up** beside a model. Tick several to do them together.
-- **Delete:** point at a model's size and click the **Delete** button that appears.
+- **Back up:** point at a model's size under **Local Cache** and click **Copy to Backup**. To copy it back, do the same under **Backup**. Tick several models to copy them together.
+- **Delete:** point at a model's size and click **Delete**.
 - **See what isn't backed up yet:** at the top right, leave **Local** on and turn **Backup** off.
 
 Point at a progress bar to pause or cancel a download. **Activity** lists all downloads and copies, where you can also resume them.

@@ -31,8 +31,19 @@ export function App() {
 
   useEffect(() => {
     reload();
-    Service.Jobs().then(setJobs);
-    const off = [Events.On("jobs", (e) => setJobs(e.data)), Events.On("changed", () => { reload(); })];
+    // A finished transfer keeps showing until the library has what it brought,
+    // or its place would look empty for a moment.
+    let shown: Job[] = [], latest: Job[] = [], waiting = false;
+    const show = () => { shown = latest; setJobs(latest); };
+    const update = (jobs: Job[]) => {
+      latest = jobs;
+      if (waiting) return;
+      if (!jobs.some((j) => j.state === "done" && shown.some((o) => o.id === j.id && o.state !== "done"))) { show(); return; }
+      waiting = true;
+      reload().finally(() => { waiting = false; show(); });
+    };
+    Service.Jobs().then(update);
+    const off = [Events.On("jobs", (e) => update(e.data)), Events.On("changed", () => { reload(); })];
     // Notices disks being connected or removed, and other apps' downloads.
     const poll = setInterval(() => Service.State().then((s) => {
       if (disks(s) !== online.current) { reload(); return; }

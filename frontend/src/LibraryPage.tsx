@@ -9,12 +9,16 @@ const has = (p: Presence) => p.state !== "none";
 const usable = (p: Presence) => has(p) && p.state !== "unfinished";
 const safe = (p: Presence) => p.state === "full" || p.state === "differs";
 
-/** One location's cell: what is there, and the action that would change it. */
+/** Whether copying would give the other location something it doesn't have. */
+const adds = (from: Presence, to: Presence) => usable(from) &&
+  (!usable(to) || to.state === "differs" || (to.state === "partial" && from.size > to.size));
+
+/** One location's cell: what is there, and what can be done with it. */
 function Cell({ model, item, side, here, there, total }: {
   model: string; item: Item; side: Side; here: Presence; there: Presence; total: number;
 }) {
-  const { jobs, lib, copy, run } = useApp();
-  const toBackup = side === "backup";
+  const { jobs, lib, run } = useApp();
+  const other: Side = side === "local" ? "backup" : "local";
   const job = jobFor(jobs, model, item.label, side);
   if (job) {
     return (
@@ -24,21 +28,17 @@ function Cell({ model, item, side, here, there, total }: {
     );
   }
   const online = lib!.state.backup.online;
-  if (toBackup && !online) return <div className="cell dim">–</div>;
-  const canCopy = online && usable(there) && (!usable(here) || here.state === "differs" ||
-    (here.state === "partial" && there.size > here.size));
-  const verb = here.state === "none" ? (toBackup ? "Back up" : "Copy to Local") : here.state === "differs" ? "Update" : "Complete";
+  if (!has(here) || (side === "backup" && !online)) return <div className="cell dim">–</div>;
+  // Beside Resume there's no room for it; the versions below have it then.
+  const canCopy = online && adds(here, there) && !here.interrupted && !jobFor(jobs, model, item.label, other);
   return (
     <div className="cell">
-      {has(here) && (
-        <Stored p={here} side={side} other={there} item={item} bytes={Math.min(total, here.size)}>
-          <span className="num">{size(here.size)}</span>
-          {here.state === "differs" && <span className="note">Different version</span>}
-          {(here.state === "partial" || here.state === "unfinished") && !canCopy && !here.interrupted && <span className="note">Incomplete</span>}
-        </Stored>
-      )}
-      {here.interrupted && !canCopy && <button className="small" title="Resume the interrupted download" onClick={() => run(Service.ResumeInterrupted(model))}><Play size={12} />Resume</button>}
-      {canCopy && <button className="small good" onClick={() => copy([item], toBackup)}>{verb}</button>}
+      <Stored p={here} side={side} other={there} item={item} bytes={Math.min(total, here.size)} canCopy={canCopy}>
+        <span className="num">{size(here.size)}</span>
+        {here.state === "differs" && <span className="note">Different version</span>}
+        {(here.state === "partial" || here.state === "unfinished") && !here.interrupted && <span className="note">Incomplete</span>}
+      </Stored>
+      {here.interrupted && <button className="small" title="Resume the interrupted download" onClick={() => run(Service.ResumeInterrupted(model))}><Play size={12} />Resume</button>}
     </div>
   );
 }
@@ -176,7 +176,7 @@ export function LibraryPage() {
       {chosen.length > 0 && (
         <footer className="actions">
           <span>{chosen.length} selected</span>
-          {online && toBack.length > 0 && <button className="good" onClick={() => copy(items(toBack), true)}>Back up {toBack.length}</button>}
+          {online && toBack.length > 0 && <button className="good" onClick={() => copy(items(toBack), true)}>Copy {toBack.length} to Backup</button>}
           {online && toMac.length > 0 && <button className="good" onClick={() => copy(items(toMac), false)}>Copy {toMac.length} to Local</button>}
           <span className="grow" />
           {onMac.length > 0 && <button className="danger" onClick={() => remove(onMac, "local")}>Delete from {placeName.local}…</button>}
