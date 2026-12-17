@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, typ
 import { ArrowDownToLine, ArrowLeft, Check, ChevronDown, ChevronRight, ChevronUp, ExternalLink, Heart, ListTree, Lock, Play, X, type LucideIcon } from "lucide-react";
 import { abilities, Capabilities, choices, stripWidth, tasksFor } from "./Capabilities";
 import { Service } from "../bindings/hfsync";
-import type { Detail, Format, Result, Version } from "../bindings/hfsync/models";
+import type { Detail, Format, Job, Result, Version } from "../bindings/hfsync/models";
 import { count, destination, errorText, jobFor, placeName, SearchField, size, Stored, Transfer, useApp, versionItem, type Side } from "./ui";
 
 const sorts = [["trendingScore", "Trending"], ["downloads", "Most downloaded"], ["likes", "Most liked"], ["lastModified", "Recently updated"]];
@@ -269,13 +269,13 @@ export function FindPage({ model, setModel }: { model: string[]; setModel: (m: s
   );
 }
 
-const panelWidth = { normal: 460, min: 340, key: "panelWidth" };
+const panelWidth = { normal: 480, min: 400, key: "panelWidth" };
 
 /** Overlay for the last model in the list; the others are where Back leads.
  *  Its left edge can be dragged, and the width is remembered. */
 export function DetailPanel({ model, setModel }: { model: string[]; setModel: (m: string[]) => void }) {
   const current = model[model.length - 1];
-  const [width, setWidth] = useState(() => Number(localStorage.getItem(panelWidth.key)) || panelWidth.normal);
+  const [width, setWidth] = useState(() => Math.max(panelWidth.min, Number(localStorage.getItem(panelWidth.key)) || panelWidth.normal));
   const box = useRef<HTMLElement>(null);
   const resize = (w: number) => {
     const room = box.current!.parentElement!.clientWidth; // the panel may cover all but a strip of the list
@@ -372,6 +372,9 @@ function ModelDetail({ id, back, open, close }: { id: string; back?: () => void;
           <small>Lets GGUF versions read images. Downloaded along with them.</small>
         </label>
       )}
+      {d && main.length > 0 && (
+        <div className="offer-head"><span>Version</span><span className="slots"><span>{placeName.local}</span>{lib?.state.backup.path && <span>{placeName.backup}</span>}</span></div>
+      )}
       {d && main.map((v) => <VersionRow key={v.key} d={d} v={v} addon={v.format === "GGUF" ? addon : undefined} />)}
       {d && extra.length > 0 && <details><summary>Other files in this repo</summary>{extra.map((v) => <VersionRow key={v.key} d={d} v={v} />)}</details>}
       {related.length > 0 && (
@@ -409,11 +412,25 @@ function Slot({ d, wanted, side }: { d: Detail; wanted: Version[]; side: Side })
   const { jobs, lib, run, copy } = useApp();
   const v = wanted[0], name = side === "local" ? "Local" : "Backup";
   const other: Side = side === "local" ? "backup" : "local";
-  const job = jobFor(jobs, d.id, v.label, side);
+  // A finished transfer keeps showing until new details arrive, or the version
+  // would look missing for a moment.
+  const last = useRef<{ job: Job; d: Detail } | null>(null);
+  const active = jobFor(jobs, d.id, v.label, side);
+  if (active) last.current = { job: active, d };
+  const ended = last.current?.d === d && v[side].state !== "full" ? jobs.find((j) => j.id === last.current!.job.id && j.state === "done") : undefined;
+  const job = active ?? ended;
   if (job) {
     return <span className="slot-cell"><Transfer key={job.id} job={job} what={`Getting ${v.label} for ${placeName[side]}`} /></span>;
   }
-  if (v[side].state === "full") return <span className="slot-cell has"><Stored p={v[side]} side={side} other={v[other]} item={versionItem(d.id, v)} bytes={v.size}><span>{name}</span></Stored></span>;
+  if (v[side].state === "full") {
+    const there = lib!.state[other];
+    const canCopy = v[other].state !== "full" && lib!.state.backup.online && there.online && v[other].need + 1e9 <= there.free && !jobFor(jobs, d.id, v.label, other);
+    return (
+      <span className="slot-cell has">
+        <Stored p={v[side]} side={side} other={v[other]} item={versionItem(d.id, v)} bytes={v.size} canCopy={canCopy} short><span className="num">{size(v.size)}</span></Stored>
+      </span>
+    );
+  }
 
   const place = lib!.state[side];
   const missing = wanted.filter((x) => x[side].state !== "full");

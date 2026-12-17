@@ -98,8 +98,8 @@ export function Mark({ p, side }: { p: Presence; side: Side }) {
 
 /** What is stored of a model, which turns into a Delete button on hover, with
  *  one to copy it to the other location beside it if that makes sense. */
-export function Stored({ p, side, other, item, bytes, canCopy, children }: {
-  p: Presence; side: Side; other: Presence; item: Item; bytes: number; canCopy?: boolean; children: ReactNode;
+export function Stored({ p, side, other, item, bytes, canCopy, short, children }: {
+  p: Presence; side: Side; other: Presence; item: Item; bytes: number; canCopy?: boolean; short?: boolean; children: ReactNode;
 }) {
   const { askDelete, copy } = useApp();
   const to = side === "local" ? "Backup" : "Local";
@@ -110,7 +110,7 @@ export function Stored({ p, side, other, item, bytes, canCopy, children }: {
       <span className="over">
         {canCopy && <button className="small good" aria-label={`Copy ${item.id} ${item.label} to ${to}`}
           title={other.state === "differs" ? `Copy to ${to}, replacing the different version there` : other.state === "none" ? `Copy to ${to}` : `Copy to ${to} what's missing there`}
-          onClick={() => copy([item], to === "Backup")}>Copy to {to}</button>}
+          onClick={() => copy([item], to === "Backup")}>{short ? "To" : "Copy to"} {to}</button>}
         <button className="small danger" title={`Delete from ${placeName[side]}`} aria-label={`Delete ${item.id} ${item.label} from ${placeName[side]}`}
           onClick={() => askDelete([item], side, safe ? [] : [item.id], bytes)}>Delete</button>
       </span>
